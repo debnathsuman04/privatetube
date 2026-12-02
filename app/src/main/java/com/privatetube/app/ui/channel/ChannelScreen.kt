@@ -44,6 +44,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -72,6 +73,7 @@ fun ChannelScreen(
     onRequestDownload: (VideoSummary, String) -> Unit
 ) {
     val palette = LocalAmbientPalette.current
+    val isTablet = LocalConfiguration.current.screenWidthDp >= 600
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val store = remember { RoomLocalLibraryStore.getInstance(context) }
@@ -230,25 +232,31 @@ fun ChannelScreen(
             }
 
             if (selectedTab == 0) {
-                items(ch.videos, key = { it.url }) { video ->
-                    Surface(
-                        modifier = Modifier.fillMaxWidth().clickable { onPlayVideo(video) },
-                        shape = RoundedCornerShape(16.dp),
-                        color = palette.cardBackground,
-                        border = BorderStroke(1.dp, palette.glassBorder)
-                    ) {
-                        Row(modifier = Modifier.padding(10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            AsyncImage(model = video.thumbnailUrl, contentDescription = video.title, contentScale = ContentScale.Crop, modifier = Modifier.size(92.dp, 54.dp).clip(RoundedCornerShape(10.dp)))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(video.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = palette.primaryText)
-                                if (video.durationSeconds > 0L) {
-                                    Text("${video.durationSeconds / 60L} mins", style = MaterialTheme.typography.labelSmall, color = palette.secondaryText)
+                val cols = if (isTablet) 2 else 1
+                items(ch.videos.chunked(cols)) { pair ->
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        pair.forEach { video ->
+                            Surface(
+                                modifier = Modifier.weight(1f).clickable { onPlayVideo(video) },
+                                shape = RoundedCornerShape(16.dp),
+                                color = palette.cardBackground,
+                                border = BorderStroke(1.dp, palette.glassBorder)
+                            ) {
+                                Row(modifier = Modifier.padding(10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    AsyncImage(model = video.thumbnailUrl, contentDescription = video.title, contentScale = ContentScale.Crop, modifier = Modifier.size(92.dp, 54.dp).clip(RoundedCornerShape(10.dp)))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(video.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = palette.primaryText)
+                                        if (video.durationSeconds > 0L) {
+                                            Text("${video.durationSeconds / 60L} mins", style = MaterialTheme.typography.labelSmall, color = palette.secondaryText)
+                                        }
+                                    }
+                                    IconButton(onClick = { onRequestDownload(video, "AUDIO") }) {
+                                        Icon(Icons.Default.Download, contentDescription = "Download audio", tint = palette.secondaryText, modifier = Modifier.size(20.dp))
+                                    }
                                 }
                             }
-                            IconButton(onClick = { onRequestDownload(video, "AUDIO") }) {
-                                Icon(Icons.Default.Download, contentDescription = "Download audio", tint = palette.secondaryText, modifier = Modifier.size(20.dp))
-                            }
                         }
+                        if (pair.size < cols) Spacer(modifier = Modifier.weight(1f))
                     }
                 }
             } else {

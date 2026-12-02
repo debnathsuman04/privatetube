@@ -1,5 +1,6 @@
 package com.privatetube.app.ui.player
 
+import android.content.Intent
 import android.os.Build
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedContent
@@ -17,10 +18,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -31,7 +34,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -42,7 +47,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Equalizer
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -52,6 +60,7 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.Shuffle
@@ -79,6 +88,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -119,6 +129,7 @@ import com.privatetube.app.player.PlaybackMode
 import com.privatetube.app.player.PlayerUiState
 import com.privatetube.app.player.RepeatMode
 import com.privatetube.app.ui.theme.LocalAmbientPalette
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -128,6 +139,8 @@ fun PlayerScreen(
     state: PlayerUiState,
     player: Player?,
     isInPipMode: Boolean,
+    isFullscreenVideo: Boolean,
+    onSetFullscreenVideo: (Boolean) -> Unit,
     onCollapse: () -> Unit,
     onEnterPip: () -> Unit,
     onOpenChannel: (channelUrl: String, channelName: String) -> Unit,
@@ -151,6 +164,7 @@ fun PlayerScreen(
     var showDownloadMenu by remember { mutableStateOf(false) }
     var showSpeedMenu by remember { mutableStateOf(false) }
     var showQualityMenu by remember { mutableStateOf(false) }
+    var showSleepMenu by remember { mutableStateOf(false) }
     var showRelatedSheet by remember { mutableStateOf(false) }
     var totalDragY by remember { mutableFloatStateOf(0f) }
 
@@ -173,6 +187,12 @@ fun PlayerScreen(
         )
     }
 
+    LaunchedEffect(state.playbackMode, isFullscreenVideo) {
+        if (isFullscreenVideo && state.playbackMode != PlaybackMode.VIDEO) {
+            onSetFullscreenVideo(false)
+        }
+    }
+
     if (isInPipMode) {
         Box(modifier = Modifier.fillMaxSize().background(palette.background)) {
             if (player != null) {
@@ -181,6 +201,242 @@ fun PlayerScreen(
                     update = { it.player = player },
                     modifier = Modifier.fillMaxSize()
                 )
+            }
+        }
+        return
+    }
+
+    // Dedicated YouTube-Style Landscape Fullscreen Video Mode with 2.2s Auto-Hiding Shrunk Glass Control Pill
+    if (isFullscreenVideo && state.playbackMode == PlaybackMode.VIDEO && player != null) {
+        var showFsControls by remember { mutableStateOf(true) }
+        var fsInteractionNonce by remember { mutableIntStateOf(0) }
+        var seekFeedback by remember { mutableStateOf<String?>(null) }
+
+        LaunchedEffect(showFsControls, state.isPlaying, fsInteractionNonce) {
+            if (showFsControls && state.isPlaying) {
+                delay(2200L)
+                showFsControls = false
+            }
+        }
+
+        LaunchedEffect(seekFeedback) {
+            if (seekFeedback != null) {
+                delay(700L)
+                seekFeedback = null
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black)
+                .pointerInput(Unit) {
+                    detectTapGestures(
+                        onTap = {
+                            showFsControls = !showFsControls
+                            if (showFsControls) fsInteractionNonce++
+                        },
+                        onDoubleTap = { offset ->
+                            val deltaMs = if (offset.x < size.width / 2f) -10_000L else 10_000L
+                            val target = (player.currentPosition + deltaMs).coerceIn(0L, state.durationMs.coerceAtLeast(1L))
+                            player.seekTo(target)
+                            seekFeedback = if (deltaMs < 0) "« 10s" else "10s »"
+                        }
+                    )
+                }
+        ) {
+            AndroidView(
+                factory = { ctx -> PlayerView(ctx).apply { useController = false; this.player = player } },
+                update = { it.player = player },
+                modifier = Modifier.fillMaxSize()
+            )
+
+            if (state.isLoading) {
+                CircularProgressIndicator(modifier = Modifier.align(Alignment.Center), color = palette.primaryText)
+            }
+
+            // Double-tap +/-10s feedback pill
+            AnimatedVisibility(
+                visible = seekFeedback != null,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier.align(Alignment.Center)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = Color.Black.copy(alpha = 0.65f),
+                    border = BorderStroke(1.dp, palette.glassBorder)
+                ) {
+                    Text(
+                        text = seekFeedback.orEmpty(),
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Color.White
+                    )
+                }
+            }
+
+            // Auto-hiding top bar + compact shrunk bottom frosted-glass control pill
+            AnimatedVisibility(
+                visible = showFsControls,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.28f))
+                        .padding(horizontal = 24.dp, vertical = 14.dp)
+                ) {
+                    // Top Row: Title + Quick Speed/Resolution + Exit Fullscreen
+                    Row(
+                        modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            IconButton(onClick = { onSetFullscreenVideo(false) }) {
+                                Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Exit fullscreen", tint = Color.White, modifier = Modifier.size(28.dp))
+                            }
+                            Text(
+                                text = activeItem?.title ?: "",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Box {
+                                QuickActionPill(
+                                    icon = Icons.Default.Speed,
+                                    label = "${formatSpeed(state.playbackSpeed)}x",
+                                    active = state.playbackSpeed != 1.0f,
+                                    onClick = {
+                                        fsInteractionNonce++
+                                        showSpeedMenu = true
+                                    }
+                                )
+                                DropdownMenu(expanded = showSpeedMenu, onDismissRequest = { showSpeedMenu = false }, containerColor = palette.elevatedSurface) {
+                                    listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f).forEach { spd ->
+                                        DropdownMenuItem(
+                                            text = { Text("${formatSpeed(spd)}x", color = if (state.playbackSpeed == spd) palette.primaryAccent else palette.primaryText) },
+                                            onClick = { showSpeedMenu = false; fsInteractionNonce++; PlaybackCoordinator.setPlaybackSpeed(spd) }
+                                        )
+                                    }
+                                }
+                            }
+                            Box {
+                                QuickActionPill(
+                                    icon = Icons.Default.Tune,
+                                    label = "${state.maxResolution}p",
+                                    active = false,
+                                    onClick = {
+                                        fsInteractionNonce++
+                                        showQualityMenu = true
+                                    }
+                                )
+                                DropdownMenu(expanded = showQualityMenu, onDismissRequest = { showQualityMenu = false }, containerColor = palette.elevatedSurface) {
+                                    listOf(360, 480, 720, 1080, 1440, 2160).forEach { h ->
+                                        DropdownMenuItem(
+                                            text = { Text("${h}p", color = if (state.maxResolution == h) palette.primaryAccent else palette.primaryText) },
+                                            onClick = { showQualityMenu = false; fsInteractionNonce++; PlaybackCoordinator.setMaxResolution(h) }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Compact Shrunk Frosted-Glass Control Pill at Bottom Center
+                    val fsDuration = state.durationMs.coerceAtLeast(1L)
+                    val fsSliderPos = if (state.isLive) 1f else (state.positionMs.toFloat() / fsDuration.toFloat()).coerceIn(0f, 1f)
+                    Surface(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .widthIn(max = 640.dp)
+                            .fillMaxWidth(0.78f)
+                            .shadow(16.dp, RoundedCornerShape(24.dp)),
+                        shape = RoundedCornerShape(24.dp),
+                        color = palette.elevatedSurface.copy(alpha = 0.78f),
+                        border = BorderStroke(1.dp, palette.glassBorder)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(if (state.isLive) "LIVE" else formatClock(state.positionMs), style = MaterialTheme.typography.labelSmall, color = palette.primaryText)
+                                Slider(
+                                    value = fsSliderPos,
+                                    onValueChange = { frac ->
+                                        fsInteractionNonce++
+                                        if (!state.isLive && state.durationMs > 0L) player.seekTo((frac * state.durationMs).toLong())
+                                    },
+                                    modifier = Modifier.weight(1f).height(22.dp),
+                                    colors = SliderDefaults.colors(
+                                        thumbColor = palette.progressBar,
+                                        activeTrackColor = palette.progressBar,
+                                        inactiveTrackColor = palette.glassBorder
+                                    )
+                                )
+                                Text(if (state.isLive) "" else formatClock(state.durationMs), style = MaterialTheme.typography.labelSmall, color = palette.secondaryText)
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    IconButton(onClick = { fsInteractionNonce++; PlaybackCoordinator.skipPrevious() }, modifier = Modifier.size(36.dp)) {
+                                        Icon(Icons.Default.SkipPrevious, contentDescription = "Previous", tint = palette.primaryText, modifier = Modifier.size(22.dp))
+                                    }
+                                    Surface(
+                                        modifier = Modifier.size(40.dp).clip(CircleShape).clickable {
+                                            fsInteractionNonce++
+                                            if (player.isPlaying) player.pause() else player.play()
+                                        },
+                                        shape = CircleShape,
+                                        color = palette.controlHighlight,
+                                        border = BorderStroke(1.dp, palette.glassBorder)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(if (state.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, contentDescription = "Play/Pause", tint = palette.primaryText, modifier = Modifier.size(22.dp))
+                                        }
+                                    }
+                                    IconButton(onClick = { fsInteractionNonce++; PlaybackCoordinator.skipNext() }, enabled = state.hasNext, modifier = Modifier.size(36.dp)) {
+                                        Icon(Icons.Default.SkipNext, contentDescription = "Next", tint = if (state.hasNext) palette.primaryText else palette.secondaryText.copy(alpha = 0.4f), modifier = Modifier.size(22.dp))
+                                    }
+                                }
+                                // Clear Exit Fullscreen Button to Return to Normal Mode
+                                Surface(
+                                    modifier = Modifier.clip(RoundedCornerShape(50)).clickable { onSetFullscreenVideo(false) },
+                                    shape = RoundedCornerShape(50),
+                                    color = palette.primaryText.copy(alpha = 0.14f),
+                                    border = BorderStroke(1.dp, palette.glassBorder)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(Icons.Default.FullscreenExit, contentDescription = "Exit Fullscreen", tint = palette.primaryText, modifier = Modifier.size(18.dp))
+                                        Text("Normal", style = MaterialTheme.typography.labelSmall, color = palette.primaryText)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
         return
@@ -235,12 +491,18 @@ fun PlayerScreen(
                 )
         )
 
-        Column(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 20.dp, vertical = 12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+                .padding(horizontal = 20.dp, vertical = 12.dp)
         ) {
+            val isTabletLandscape = maxWidth >= 720.dp && maxWidth > maxHeight
+            val isTabletPortrait = maxWidth >= 600.dp && !isTabletLandscape
+
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
             // Top bar: Collapse + Title + PiP + Queue
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -410,6 +672,57 @@ fun PlayerScreen(
                     active = false,
                     onClick = { showPlaylistPicker = true }
                 )
+                Box {
+                    val sleepSec = state.sleepTimerRemainingSec
+                    val sleepLabel = when {
+                        sleepSec == -1 -> "End"
+                        sleepSec > 0 -> "${(sleepSec + 59) / 60}m"
+                        else -> "Sleep"
+                    }
+                    QuickActionPill(
+                        icon = Icons.Default.Bedtime,
+                        label = sleepLabel,
+                        active = sleepSec != 0,
+                        onClick = { showSleepMenu = true }
+                    )
+                    DropdownMenu(
+                        expanded = showSleepMenu,
+                        onDismissRequest = { showSleepMenu = false },
+                        containerColor = palette.elevatedSurface
+                    ) {
+                        listOf(
+                            0 to "Off",
+                            15 to "15 minutes",
+                            30 to "30 minutes",
+                            45 to "45 minutes",
+                            60 to "60 minutes",
+                            -1 to "End of track"
+                        ).forEach { (mins, title) ->
+                            DropdownMenuItem(
+                                text = { Text(title, color = palette.primaryText) },
+                                onClick = {
+                                    showSleepMenu = false
+                                    PlaybackCoordinator.setSleepTimerMinutes(mins)
+                                }
+                            )
+                        }
+                    }
+                }
+                QuickActionPill(
+                    icon = Icons.Default.Share,
+                    label = "Share",
+                    active = false,
+                    onClick = {
+                        activeItem?.let { item ->
+                            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_SUBJECT, item.title)
+                                putExtra(Intent.EXTRA_TEXT, "${item.title}\n${item.url}")
+                            }
+                            context.startActivity(Intent.createChooser(shareIntent, "Share via"))
+                        }
+                    }
+                )
             }
 
             Spacer(modifier = Modifier.height(14.dp))
@@ -451,21 +764,70 @@ fun PlayerScreen(
                     }
 
                     state.playbackMode == PlaybackMode.VIDEO && player != null -> {
+                        var portraitSeekFeedback by remember { mutableStateOf<String?>(null) }
+                        LaunchedEffect(portraitSeekFeedback) {
+                            if (portraitSeekFeedback != null) {
+                                delay(650L)
+                                portraitSeekFeedback = null
+                            }
+                        }
                         Box(
                             modifier = Modifier
+                                .widthIn(max = 640.dp)
                                 .fillMaxWidth()
                                 .aspectRatio(16f / 9f)
                                 .shadow(18.dp, RoundedCornerShape(18.dp))
                                 .clip(RoundedCornerShape(18.dp))
                                 .border(1.dp, palette.glassBorder, RoundedCornerShape(18.dp))
-                                .background(palette.background)
+                                .background(Color.Black)
+                                .pointerInput(Unit) {
+                                    detectTapGestures(
+                                        onDoubleTap = { offset ->
+                                            val deltaMs = if (offset.x < size.width / 2f) -10_000L else 10_000L
+                                            val target = (player.currentPosition + deltaMs).coerceIn(0L, state.durationMs.coerceAtLeast(1L))
+                                            player.seekTo(target)
+                                            portraitSeekFeedback = if (deltaMs < 0) "« 10s" else "10s »"
+                                        }
+                                    )
+                                }
                         ) {
                             AndroidView(
                                 factory = { ctx -> PlayerView(ctx).apply { useController = false; this.player = player } },
                                 update = { it.player = player },
                                 modifier = Modifier.fillMaxSize()
                             )
-                            if (state.isLoading) CircularProgressIndicator(modifier = Modifier.align(Alignment.Center), color = palette.primaryText)
+                            if (state.isLoading) {
+                                CircularProgressIndicator(modifier = Modifier.align(Alignment.Center), color = palette.primaryText)
+                            }
+                            if (portraitSeekFeedback != null) {
+                                Surface(
+                                    modifier = Modifier.align(Alignment.Center),
+                                    shape = RoundedCornerShape(50),
+                                    color = Color.Black.copy(alpha = 0.65f)
+                                ) {
+                                    Text(portraitSeekFeedback.orEmpty(), modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp), color = Color.White, style = MaterialTheme.typography.labelLarge)
+                                }
+                            }
+                            // Crisp Fullscreen Button on Bottom-Right Corner of Video
+                            Surface(
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .padding(10.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable { onSetFullscreenVideo(true) },
+                                shape = RoundedCornerShape(12.dp),
+                                color = Color.Black.copy(alpha = 0.62f),
+                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.28f))
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(Icons.Default.Fullscreen, contentDescription = "Fullscreen", tint = Color.White, modifier = Modifier.size(18.dp))
+                                    Text("Full", style = MaterialTheme.typography.labelSmall, color = Color.White)
+                                }
+                            }
                         }
                     }
 
@@ -483,6 +845,8 @@ fun PlayerScreen(
                         ) { thumbUrl ->
                             Box(
                                 modifier = Modifier
+                                    .widthIn(max = if (isTabletLandscape) 380.dp else 360.dp)
+                                    .heightIn(max = if (isTabletLandscape) 380.dp else 360.dp)
                                     .fillMaxWidth(0.82f)
                                     .aspectRatio(1f)
                                     .offset { IntOffset(animatedArtOffsetX.roundToInt(), 0) }
@@ -530,6 +894,7 @@ fun PlayerScreen(
 
             Box(
                 modifier = Modifier
+                    .widthIn(max = 580.dp)
                     .fillMaxWidth()
                     .shadow(20.dp, RoundedCornerShape(28.dp))
                     .clip(RoundedCornerShape(28.dp))
@@ -764,6 +1129,7 @@ fun PlayerScreen(
             }
 
             Spacer(modifier = Modifier.height(4.dp))
+            }
         }
     }
 

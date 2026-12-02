@@ -67,10 +67,12 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.privatetube.app.data.download.DownloadManager
@@ -116,6 +118,7 @@ fun HomeScreen(
     onRequestDownload: (VideoSummary, String) -> Unit
 ) {
     val palette = LocalAmbientPalette.current
+    val isTablet = LocalConfiguration.current.screenWidthDp >= 600
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val store = remember { RoomLocalLibraryStore.getInstance(context) }
@@ -396,19 +399,34 @@ fun HomeScreen(
                     transitionSpec = { fadeIn() togetherWith fadeOut() },
                     label = "homeSectionContent"
                 ) { activeSec ->
+                    val cols = if (isTablet) 2 else 1
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         when (activeSec) {
                             HomeSection.TRENDING -> {
-                                trendingItems.forEach { video ->
-                                    AmbientTrackRow(video = video, onPlay = { onPlayVideo(video) }, onDownload = { onRequestDownload(video, "AUDIO") })
+                                trendingItems.chunked(cols).forEach { pair ->
+                                    Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                        pair.forEach { video ->
+                                            Box(modifier = Modifier.weight(1f)) {
+                                                AmbientTrackRow(video = video, horizontalPad = 0.dp, onPlay = { onPlayVideo(video) }, onDownload = { onRequestDownload(video, "AUDIO") })
+                                            }
+                                        }
+                                        if (pair.size < cols) Spacer(modifier = Modifier.weight(1f))
+                                    }
                                 }
                             }
                             HomeSection.SUBSCRIPTIONS -> {
                                 if (subscriptions.isEmpty()) {
                                     EmptyAmbientHint("Subscribe to channels in the player to see their calm releases here.")
                                 } else {
-                                    subscriptionFeed.forEach { video ->
-                                        AmbientTrackRow(video = video, onPlay = { onPlayVideo(video) }, onDownload = { onRequestDownload(video, "AUDIO") })
+                                    subscriptionFeed.chunked(cols).forEach { pair ->
+                                        Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                            pair.forEach { video ->
+                                                Box(modifier = Modifier.weight(1f)) {
+                                                    AmbientTrackRow(video = video, horizontalPad = 0.dp, onPlay = { onPlayVideo(video) }, onDownload = { onRequestDownload(video, "AUDIO") })
+                                                }
+                                            }
+                                            if (pair.size < cols) Spacer(modifier = Modifier.weight(1f))
+                                        }
                                     }
                                 }
                             }
@@ -416,9 +434,17 @@ fun HomeScreen(
                                 if (history.isEmpty()) {
                                     EmptyAmbientHint("Your recently listened tracks will appear here.")
                                 } else {
-                                    history.take(20).forEach { h ->
-                                        val v = VideoSummary(h.videoUrl, h.title, h.uploaderName, null, h.thumbnailUrl, h.durationSeconds, 0L, false)
-                                        AmbientTrackRow(video = v, onPlay = { onPlayVideo(v) }, onDownload = { onRequestDownload(v, "AUDIO") })
+                                    history.take(20).map { h ->
+                                        VideoSummary(h.videoUrl, h.title, h.uploaderName, null, h.thumbnailUrl, h.durationSeconds, 0L, false)
+                                    }.chunked(cols).forEach { pair ->
+                                        Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                            pair.forEach { v ->
+                                                Box(modifier = Modifier.weight(1f)) {
+                                                    AmbientTrackRow(video = v, horizontalPad = 0.dp, onPlay = { onPlayVideo(v) }, onDownload = { onRequestDownload(v, "AUDIO") })
+                                                }
+                                            }
+                                            if (pair.size < cols) Spacer(modifier = Modifier.weight(1f))
+                                        }
                                     }
                                 }
                             }
@@ -426,9 +452,17 @@ fun HomeScreen(
                                 if (savedItems.isEmpty()) {
                                     EmptyAmbientHint("Save tracks to a playlist from the player to keep them here.")
                                 } else {
-                                    savedItems.forEach { item ->
-                                        val v = VideoSummary(item.videoUrl, item.title, item.uploaderName, null, item.thumbnailUrl, item.durationSeconds, 0L, false)
-                                        AmbientTrackRow(video = v, onPlay = { onPlayVideo(v) }, onDownload = { onRequestDownload(v, "AUDIO") })
+                                    savedItems.map { item ->
+                                        VideoSummary(item.videoUrl, item.title, item.uploaderName, null, item.thumbnailUrl, item.durationSeconds, 0L, false)
+                                    }.chunked(cols).forEach { pair ->
+                                        Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                            pair.forEach { v ->
+                                                Box(modifier = Modifier.weight(1f)) {
+                                                    AmbientTrackRow(video = v, horizontalPad = 0.dp, onPlay = { onPlayVideo(v) }, onDownload = { onRequestDownload(v, "AUDIO") })
+                                                }
+                                            }
+                                            if (pair.size < cols) Spacer(modifier = Modifier.weight(1f))
+                                        }
                                     }
                                 }
                             }
@@ -626,10 +660,10 @@ private fun FrostedReleaseCard(video: VideoSummary, onPlay: () -> Unit) {
 }
 
 @Composable
-private fun AmbientTrackRow(video: VideoSummary, onPlay: () -> Unit, onDownload: () -> Unit) {
+private fun AmbientTrackRow(video: VideoSummary, horizontalPad: Dp = 20.dp, onPlay: () -> Unit, onDownload: () -> Unit) {
     val palette = LocalAmbientPalette.current
     Surface(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).clickable(onClick = onPlay),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = horizontalPad).clickable(onClick = onPlay),
         shape = RoundedCornerShape(16.dp),
         color = palette.cardBackground.copy(alpha = 0.86f),
         border = BorderStroke(1.dp, palette.glassBorder)

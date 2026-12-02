@@ -365,7 +365,34 @@ class PlaybackService : MediaSessionService(), PlaybackCoordinator.ServiceCallba
     override fun setPlaybackSpeed(speed: Float) {
         val clamped = speed.coerceIn(0.5f, 2.5f)
         exoPlayer.playbackParameters = PlaybackParameters(clamped)
+        PlaybackCoordinator.updateState { it.copy(playbackSpeed = clamped) }
         serviceScope.launch { preferences.setPlaybackSpeed(clamped) }
+    }
+
+    override fun setSleepTimerMinutes(minutes: Int) {
+        sleepTimerJob?.cancel()
+        sleepTimerJob = null
+        if (minutes == 0) {
+            PlaybackCoordinator.updateState { it.copy(sleepTimerRemainingSec = 0) }
+            return
+        }
+        if (minutes < 0) {
+            // -1 means pause at end of current track
+            PlaybackCoordinator.updateState { it.copy(sleepTimerRemainingSec = -1) }
+            return
+        }
+        val totalSec = minutes * 60
+        PlaybackCoordinator.updateState { it.copy(sleepTimerRemainingSec = totalSec) }
+        sleepTimerJob = serviceScope.launch {
+            var remaining = totalSec
+            while (remaining > 0) {
+                delay(1_000L)
+                remaining -= 1
+                PlaybackCoordinator.updateState { it.copy(sleepTimerRemainingSec = remaining) }
+            }
+            exoPlayer.pause()
+            PlaybackCoordinator.updateState { it.copy(sleepTimerRemainingSec = 0) }
+        }
     }
 
     override fun setEqualizerEnabled(enabled: Boolean) {
@@ -643,6 +670,11 @@ class PlaybackService : MediaSessionService(), PlaybackCoordinator.ServiceCallba
         override fun onPlaybackStateChanged(playbackState: Int) {
             if (playbackState == Player.STATE_ENDED) {
                 persistCurrentWatchPosition(0L)
+                if (PlaybackCoordinator.uiState.value.sleepTimerRemainingSec == -1) {
+                    PlaybackCoordinator.updateState { it.copy(sleepTimerRemainingSec = 0) }
+                    exoPlayer.pause()
+                    return
+                }
                 val qs = queueManager.currentState()
                 when {
                     qs.repeatMode == RepeatMode.ONE -> {

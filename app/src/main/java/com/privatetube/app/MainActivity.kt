@@ -3,13 +3,16 @@ package com.privatetube.app
 import android.Manifest
 import android.app.PictureInPictureParams
 import android.content.ComponentName
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
+import android.view.WindowManager
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -46,10 +49,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -98,6 +104,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -106,7 +113,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
+import androidx.compose.runtime.DisposableEffect
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.session.MediaController
@@ -151,6 +162,7 @@ class MainActivity : ComponentActivity() {
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var mediaController by mutableStateOf<Player?>(null)
     private var isInPipModeState by mutableStateOf(false)
+    private var isFullscreenVideoState by mutableStateOf(false)
     private var currentVideoWidth: Int = 16
     private var currentVideoHeight: Int = 9
 
@@ -184,9 +196,24 @@ class MainActivity : ComponentActivity() {
                 playingArtworkUrl = playerState.currentItem?.thumbnailUrl,
                 screenArtworkUrl = screenArtworkUrl
             ) {
+                // Keep screen awake while playing video
+                DisposableEffect(playerState.isPlaying, playerState.playbackMode) {
+                    val keepAwake = playerState.isPlaying && playerState.playbackMode == PlaybackMode.VIDEO
+                    if (keepAwake) {
+                        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    } else {
+                        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    }
+                    onDispose {
+                        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    }
+                }
+
                 PrivateTubeRoot(
                     player = mediaController,
                     isInPipMode = isInPipModeState,
+                    isFullscreenVideo = isFullscreenVideoState,
+                    onSetFullscreenVideo = { enter -> setFullscreenVideo(enter) },
                     onActiveScreenArtworkChanged = { url -> screenArtworkUrl = url },
                     onEnterPip = { enterVideoPip() },
                     onEnsureLegacyStorage = { ensureLegacyStoragePermission() }
@@ -253,6 +280,19 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun setFullscreenVideo(enable: Boolean) {
+        isFullscreenVideoState = enable
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        if (enable) {
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+        } else {
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            controller.show(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+
     private fun enterVideoPip() {
         if (PlaybackCoordinator.uiState.value.playbackMode != PlaybackMode.VIDEO) return
         buildPipParams()?.let { runCatching { enterPictureInPictureMode(it) } }
@@ -278,6 +318,8 @@ class MainActivity : ComponentActivity() {
 private fun PrivateTubeRoot(
     player: Player?,
     isInPipMode: Boolean,
+    isFullscreenVideo: Boolean,
+    onSetFullscreenVideo: (Boolean) -> Unit,
     onActiveScreenArtworkChanged: (String?) -> Unit,
     onEnterPip: () -> Unit,
     onEnsureLegacyStorage: () -> Boolean
@@ -301,6 +343,7 @@ private fun PrivateTubeRoot(
     var isSearching by remember { mutableStateOf(false) }
     var searchError by remember { mutableStateOf<String?>(null) }
     var results by remember { mutableStateOf<List<SearchResultItem>>(emptyList()) }
+    var recentSearches by remember { mutableStateOf<List<String>>(emptyList()) }
 
     fun triggerDownload(video: VideoSummary, mediaType: String) {
         if (!onEnsureLegacyStorage()) {
@@ -330,6 +373,7 @@ private fun PrivateTubeRoot(
         val trimmed = (customQuery ?: query).trim()
         if (trimmed.isEmpty()) return
         if (customQuery != null) query = customQuery
+        recentSearches = (listOf(trimmed) + recentSearches.filterNot { it.equals(trimmed, ignoreCase = true) }).take(8)
         scope.launch {
             isSearching = true
             searchError = null
@@ -345,11 +389,23 @@ private fun PrivateTubeRoot(
         }
     }
 
+    BackHandler(
+        enabled = isFullscreenVideo || isPlayerExpanded || activeRemotePlaylist != null || activeChannel != null || showAbout
+    ) {
+        when {
+            isFullscreenVideo -> onSetFullscreenVideo(false)
+            isPlayerExpanded -> isPlayerExpanded = false
+            activeRemotePlaylist != null -> activeRemotePlaylist = null
+            activeChannel != null -> activeChannel = null
+            showAbout -> showAbout = false
+        }
+    }
+
     Surface(modifier = Modifier.fillMaxSize().background(palette.background), color = palette.background) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .then(if (isInPipMode) Modifier else Modifier.safeDrawingPadding())
+                .then(if (isInPipMode || isFullscreenVideo) Modifier else Modifier.safeDrawingPadding())
         ) {
             if (!isInPipMode) {
                 if (showAbout) {
@@ -422,6 +478,7 @@ private fun PrivateTubeRoot(
                                     }
                                 )
                                 MainTab.SEARCH -> {
+                                    val isTablet = LocalConfiguration.current.screenWidthDp >= 600
                                     Column(
                                         modifier = Modifier.fillMaxSize().background(palette.background).padding(horizontal = 20.dp, vertical = 16.dp),
                                         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -464,78 +521,117 @@ private fun PrivateTubeRoot(
                                                 Text(err, modifier = Modifier.padding(14.dp), color = palette.error)
                                             }
                                         }
-                                        LazyColumn(modifier = Modifier.weight(1f), contentPadding = PaddingValues(bottom = 210.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                            items(results) { item ->
-                                                when (item) {
-                                                    is SearchResultItem.Channel -> {
+                                        if (results.isEmpty() && !isSearching && searchError == null) {
+                                            Column(verticalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.padding(top = 6.dp)) {
+                                                if (recentSearches.isNotEmpty()) {
+                                                    Text("Recent Searches", style = MaterialTheme.typography.titleSmall, color = palette.primaryAccent)
+                                                    @OptIn(ExperimentalLayoutApi::class)
+                                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                        recentSearches.forEach { term ->
+                                                            Surface(
+                                                                modifier = Modifier.clip(RoundedCornerShape(50)).clickable { runSearch(term) },
+                                                                shape = RoundedCornerShape(50),
+                                                                color = palette.cardBackground,
+                                                                border = BorderStroke(1.dp, palette.glassBorder)
+                                                            ) {
+                                                                Text(term, modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp), style = MaterialTheme.typography.labelMedium, color = palette.primaryText)
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                Text("Quick Explore", style = MaterialTheme.typography.titleSmall, color = palette.primaryAccent)
+                                                @OptIn(ExperimentalLayoutApi::class)
+                                                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                    listOf("Trending Music", "Lofi Beats", "Sleep Rain", "Meditation", "Acoustic Chill", "Podcasts", "Science", "Nature 4K").forEach { tag ->
                                                         Surface(
-                                                            modifier = Modifier.fillMaxWidth().clickable {
-                                                                activeChannel = item.url to item.name
-                                                            },
-                                                            shape = RoundedCornerShape(18.dp),
+                                                            modifier = Modifier.clip(RoundedCornerShape(50)).clickable { runSearch(tag) },
+                                                            shape = RoundedCornerShape(50),
                                                             color = palette.elevatedSurface,
-                                                            border = BorderStroke(1.dp, palette.primaryAccent.copy(alpha = 0.55f))
-                                                        ) {
-                                                            Row(modifier = Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                                                AsyncImage(model = item.thumbnailUrl, contentDescription = item.name, contentScale = ContentScale.Crop, modifier = Modifier.size(54.dp).clip(CircleShape).background(palette.cardBackground))
-                                                                Column(modifier = Modifier.weight(1f)) {
-                                                                    Text(item.name, style = MaterialTheme.typography.titleSmall, color = palette.primaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                                                    val subLabel = if (item.subscriberCount > 0L) "Channel • ${formatCount(item.subscriberCount)} subscribers" else "Channel"
-                                                                    Text(subLabel, style = MaterialTheme.typography.labelSmall, color = palette.secondaryText)
-                                                                }
-                                                                Surface(
-                                                                    shape = RoundedCornerShape(50),
-                                                                    color = palette.primaryAccent
-                                                                ) {
-                                                                    Text("Open", modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = palette.background)
-                                                                }
-                                                            }
-                                                        }
-                                                    }
-                                                    is SearchResultItem.Playlist -> {
-                                                        Surface(
-                                                            modifier = Modifier.fillMaxWidth().clickable {
-                                                                activeRemotePlaylist = item.url to item.name
-                                                            },
-                                                            shape = RoundedCornerShape(16.dp),
-                                                            color = palette.cardBackground,
                                                             border = BorderStroke(1.dp, palette.glassBorder)
                                                         ) {
-                                                            Row(modifier = Modifier.padding(10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                                                AsyncImage(model = item.thumbnailUrl, contentDescription = item.name, contentScale = ContentScale.Crop, modifier = Modifier.size(88.dp, 54.dp).clip(RoundedCornerShape(10.dp)))
-                                                                Column(modifier = Modifier.weight(1f)) {
-                                                                    Text(item.name, style = MaterialTheme.typography.bodyMedium, color = palette.primaryText, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                                                    Text("Playlist • ${item.streamCount.coerceAtLeast(0L)} tracks", style = MaterialTheme.typography.labelSmall, color = palette.primaryAccent)
+                                                            Text(tag, modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp), style = MaterialTheme.typography.labelMedium, color = palette.primaryText)
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        val searchCols = if (isTablet) 2 else 1
+                                        LazyColumn(modifier = Modifier.weight(1f), contentPadding = PaddingValues(bottom = 48.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                            items(results.chunked(searchCols)) { rowItems ->
+                                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                                    rowItems.forEach { item ->
+                                                        Box(modifier = Modifier.weight(1f)) {
+                                                            when (item) {
+                                                                is SearchResultItem.Channel -> {
+                                                                    Surface(
+                                                                        modifier = Modifier.fillMaxWidth().clickable {
+                                                                            activeChannel = item.url to item.name
+                                                                        },
+                                                                        shape = RoundedCornerShape(18.dp),
+                                                                        color = palette.elevatedSurface,
+                                                                        border = BorderStroke(1.dp, palette.primaryAccent.copy(alpha = 0.55f))
+                                                                    ) {
+                                                                        Row(modifier = Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                                            AsyncImage(model = item.thumbnailUrl, contentDescription = item.name, contentScale = ContentScale.Crop, modifier = Modifier.size(54.dp).clip(CircleShape).background(palette.cardBackground))
+                                                                            Column(modifier = Modifier.weight(1f)) {
+                                                                                Text(item.name, style = MaterialTheme.typography.titleSmall, color = palette.primaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                                                val subLabel = if (item.subscriberCount > 0L) "Channel • ${formatCount(item.subscriberCount)} subscribers" else "Channel"
+                                                                                Text(subLabel, style = MaterialTheme.typography.labelSmall, color = palette.secondaryText)
+                                                                            }
+                                                                            Surface(shape = RoundedCornerShape(50), color = palette.primaryAccent) {
+                                                                                Text("Open", modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = palette.background)
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                }
+                                                                is SearchResultItem.Playlist -> {
+                                                                    Surface(
+                                                                        modifier = Modifier.fillMaxWidth().clickable {
+                                                                            activeRemotePlaylist = item.url to item.name
+                                                                        },
+                                                                        shape = RoundedCornerShape(16.dp),
+                                                                        color = palette.cardBackground,
+                                                                        border = BorderStroke(1.dp, palette.glassBorder)
+                                                                    ) {
+                                                                        Row(modifier = Modifier.padding(10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                                            AsyncImage(model = item.thumbnailUrl, contentDescription = item.name, contentScale = ContentScale.Crop, modifier = Modifier.size(88.dp, 54.dp).clip(RoundedCornerShape(10.dp)))
+                                                                            Column(modifier = Modifier.weight(1f)) {
+                                                                                Text(item.name, style = MaterialTheme.typography.bodyMedium, color = palette.primaryText, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                                                                Text("Playlist • ${item.streamCount.coerceAtLeast(0L)} tracks", style = MaterialTheme.typography.labelSmall, color = palette.primaryAccent)
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                }
+                                                                is SearchResultItem.Video -> {
+                                                                    Surface(
+                                                                        modifier = Modifier.fillMaxWidth().clickable {
+                                                                            PlaybackCoordinator.playVideo(item.summary)
+                                                                            isPlayerExpanded = true
+                                                                        },
+                                                                        shape = RoundedCornerShape(16.dp),
+                                                                        color = palette.cardBackground,
+                                                                        border = BorderStroke(1.dp, palette.glassBorder)
+                                                                    ) {
+                                                                        Row(modifier = Modifier.padding(10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                                            AsyncImage(model = item.summary.thumbnailUrl, contentDescription = item.summary.title, contentScale = ContentScale.Crop, modifier = Modifier.size(96.dp, 58.dp).clip(RoundedCornerShape(10.dp)))
+                                                                            Column(modifier = Modifier.weight(1f)) {
+                                                                                Text(item.summary.title, style = MaterialTheme.typography.bodyMedium, color = palette.primaryText, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                                                                Spacer(modifier = Modifier.height(3.dp))
+                                                                                Text(item.summary.uploaderName, style = MaterialTheme.typography.labelSmall, color = palette.secondaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                                            }
+                                                                            Button(
+                                                                                onClick = { PlaybackCoordinator.addToQueue(item.summary) },
+                                                                                colors = ButtonDefaults.buttonColors(containerColor = palette.controlHighlight, contentColor = palette.primaryText),
+                                                                                shape = RoundedCornerShape(12.dp),
+                                                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                                                                            ) { Text("+Q", style = MaterialTheme.typography.labelSmall) }
+                                                                        }
+                                                                    }
                                                                 }
                                                             }
                                                         }
                                                     }
-                                                    is SearchResultItem.Video -> {
-                                                        Surface(
-                                                            modifier = Modifier.fillMaxWidth().clickable {
-                                                                PlaybackCoordinator.playVideo(item.summary)
-                                                                isPlayerExpanded = true
-                                                            },
-                                                            shape = RoundedCornerShape(16.dp),
-                                                            color = palette.cardBackground,
-                                                            border = BorderStroke(1.dp, palette.glassBorder)
-                                                        ) {
-                                                            Row(modifier = Modifier.padding(10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                                                AsyncImage(model = item.summary.thumbnailUrl, contentDescription = item.summary.title, contentScale = ContentScale.Crop, modifier = Modifier.size(96.dp, 58.dp).clip(RoundedCornerShape(10.dp)))
-                                                                Column(modifier = Modifier.weight(1f)) {
-                                                                    Text(item.summary.title, style = MaterialTheme.typography.bodyMedium, color = palette.primaryText, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                                                    Spacer(modifier = Modifier.height(3.dp))
-                                                                    Text(item.summary.uploaderName, style = MaterialTheme.typography.labelSmall, color = palette.secondaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                                                }
-                                                                Button(
-                                                                    onClick = { PlaybackCoordinator.addToQueue(item.summary) },
-                                                                    colors = ButtonDefaults.buttonColors(containerColor = palette.controlHighlight, contentColor = palette.primaryText),
-                                                                    shape = RoundedCornerShape(12.dp),
-                                                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-                                                                ) { Text("+Q", style = MaterialTheme.typography.labelSmall) }
-                                                            }
-                                                        }
-                                                    }
+                                                    if (rowItems.size < searchCols) Spacer(modifier = Modifier.weight(1f))
                                                 }
                                             }
                                         }
@@ -552,7 +648,8 @@ private fun PrivateTubeRoot(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(palette.background)
+                                .background(palette.background),
+                            horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             playerState.currentItem?.let { active ->
                                 var miniDragY by remember { mutableFloatStateOf(0f) }
@@ -569,6 +666,7 @@ private fun PrivateTubeRoot(
 
                                 Surface(
                                     modifier = Modifier
+                                        .widthIn(max = 620.dp)
                                         .fillMaxWidth()
                                         .padding(horizontal = 16.dp, vertical = 6.dp)
                                         .offset { IntOffset(0, animatedLiftY.roundToInt()) }
@@ -658,9 +756,17 @@ private fun PrivateTubeRoot(
                     state = playerState,
                     player = player,
                     isInPipMode = isInPipMode,
-                    onCollapse = { isPlayerExpanded = false },
+                    isFullscreenVideo = isFullscreenVideo,
+                    onSetFullscreenVideo = onSetFullscreenVideo,
+                    onCollapse = {
+                        if (isFullscreenVideo) onSetFullscreenVideo(false)
+                        isPlayerExpanded = false
+                    },
                     onEnterPip = onEnterPip,
-                    onOpenChannel = { chUrl, chName -> activeChannel = chUrl to chName },
+                    onOpenChannel = { chUrl, chName ->
+                        if (isFullscreenVideo) onSetFullscreenVideo(false)
+                        activeChannel = chUrl to chName
+                    },
                     onRequestDownload = ::triggerDownload
                 )
             }
@@ -683,6 +789,7 @@ private fun AmbientBottomBar(activeTab: MainTab, onSelect: (MainTab) -> Unit) {
     )
     Box(
         modifier = Modifier
+            .widthIn(max = 460.dp)
             .fillMaxWidth()
             .padding(start = 22.dp, end = 22.dp, top = 6.dp, bottom = 14.dp)
             .shadow(18.dp, RoundedCornerShape(28.dp))

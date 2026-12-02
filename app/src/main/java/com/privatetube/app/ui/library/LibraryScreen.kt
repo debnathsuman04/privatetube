@@ -58,6 +58,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -92,6 +93,7 @@ fun LibraryScreen(
     onPlayVideo: (VideoSummary) -> Unit
 ) {
     val palette = LocalAmbientPalette.current
+    val isTablet = LocalConfiguration.current.screenWidthDp >= 600
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val store = remember { RoomLocalLibraryStore.getInstance(context) }
@@ -414,7 +416,8 @@ fun LibraryScreen(
                         }
                     }
                 } else {
-                    val rows = playlists.chunked(2)
+                    val plCols = if (isTablet) 3 else 2
+                    val rows = playlists.chunked(plCols)
                     items(rows) { pair ->
                         Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                             pair.forEach { pl ->
@@ -426,7 +429,7 @@ fun LibraryScreen(
                                     Text("${plItems.size} tracks", style = MaterialTheme.typography.labelSmall, color = palette.secondaryText)
                                 }
                             }
-                            if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
+                            repeat(plCols - pair.size) { Spacer(modifier = Modifier.weight(1f)) }
                         }
                     }
                 }

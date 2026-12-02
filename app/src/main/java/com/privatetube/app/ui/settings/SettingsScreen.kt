@@ -5,7 +5,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,8 +17,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
+import android.widget.Toast
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
-import androidx.compose.material3.AssistChipDefaults
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.TextButton
+import android.widget.Toast
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.TextButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -28,7 +40,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -36,6 +50,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.privatetube.app.BuildConfig
 import com.privatetube.app.data.preferences.AppSettingsState
+import com.privatetube.app.data.local.RoomLocalLibraryStore
 import com.privatetube.app.data.preferences.PlaybackPreferences
 import com.privatetube.app.ui.theme.LocalAmbientPalette
 import kotlinx.coroutines.launch
@@ -49,17 +64,25 @@ fun SettingsScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val prefs = remember { PlaybackPreferences(context) }
+    val store = remember { RoomLocalLibraryStore.getInstance(context) }
+    var showClearHistoryConfirm by remember { mutableStateOf(false) }
     val settings by prefs.settingsFlow.collectAsState(initial = AppSettingsState())
 
     val bitrateSteps = listOf(64, 96, 128, 160, 192, 256, 320)
     val resolutionSteps = listOf(360, 480, 720, 1080, 1440, 2160)
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .background(palette.background)
-            .verticalScroll(rememberScrollState())
-            .padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 210.dp),
+            .verticalScroll(rememberScrollState()),
+        contentAlignment = Alignment.TopCenter
+    ) {
+    Column(
+        modifier = Modifier
+            .widthIn(max = 720.dp)
+            .fillMaxWidth()
+            .padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 48.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Text("Profile & Settings", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Medium, color = palette.primaryText)
@@ -126,8 +149,34 @@ fun SettingsScreen(
 
         SettingsCard("Library & App") {
             LinkRow("Backup & Import", "Export or restore subscriptions, history, and playlists", onOpenBackup)
+            LinkRow("Clear Watch History", "Erase all locally saved watch history", { showClearHistoryConfirm = true })
             LinkRow("About PrivateTube", "Version ${BuildConfig.VERSION_NAME} • Philosophy & privacy", onOpenAbout)
         }
+    }
+    }
+
+    if (showClearHistoryConfirm) {
+        AlertDialog(
+            onDismissRequest = { showClearHistoryConfirm = false },
+            containerColor = palette.elevatedSurface,
+            title = { Text("Clear Watch History?", color = palette.primaryText) },
+            text = { Text("This will remove all locally stored watch history on this device. Subscriptions and playlists are kept.", color = palette.secondaryText) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showClearHistoryConfirm = false
+                        scope.launch {
+                            store.clearHistory()
+                            Toast.makeText(context, "Watch history cleared", Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = palette.primaryAccent, contentColor = palette.background)
+                ) { Text("Clear") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearHistoryConfirm = false }) { Text("Cancel", color = palette.secondaryText) }
+            }
+        )
     }
 }
 
