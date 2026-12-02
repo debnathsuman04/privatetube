@@ -13,7 +13,12 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -23,7 +28,12 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -334,9 +344,14 @@ private fun PrivateTubeRoot(
                 if (showAbout) {
                     AboutScreen(onBack = { showAbout = false })
                 } else {
-                    Column(modifier = Modifier.fillMaxSize()) {
-                        Box(modifier = Modifier.weight(1f)) {
-                            when (activeTab) {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        AnimatedContent(
+                            targetState = activeTab,
+                            transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(180)) },
+                            modifier = Modifier.fillMaxSize(),
+                            label = "mainTabTransition"
+                        ) { currentTab ->
+                            when (currentTab) {
                                 MainTab.HOME -> HomeScreen(
                                     activeBackdropArtworkUrl = playerState.currentItem?.thumbnailUrl,
                                     onActiveArtworkDetected = onActiveScreenArtworkChanged,
@@ -445,6 +460,12 @@ private fun PrivateTubeRoot(
                             }
                         }
 
+                        // Floating Bottom Stack: Related Strip + Glass Mini-Player + Floating Glass Navigation Pill
+                        Column(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                        ) {
                         // Related Tracks Strip Underneath Collapsed Player
                         val related = playerState.currentDetails?.relatedItems.orEmpty()
                         if (playerState.currentItem != null && related.isNotEmpty() && !isPlayerExpanded) {
@@ -496,6 +517,21 @@ private fun PrivateTubeRoot(
                                             }
                                         )
                                     }
+                                    .pointerInput(playerState.hasNext, playerState.hasPrevious) {
+                                        var miniDragX = 0f
+                                        detectHorizontalDragGestures(
+                                            onDragStart = { miniDragX = 0f },
+                                            onDragEnd = {
+                                                if (miniDragX < -80f && playerState.hasNext) {
+                                                    PlaybackCoordinator.skipNext()
+                                                } else if (miniDragX > 80f && playerState.hasPrevious) {
+                                                    PlaybackCoordinator.skipPrevious()
+                                                }
+                                                miniDragX = 0f
+                                            },
+                                            onHorizontalDrag = { _, dragAmount -> miniDragX += dragAmount }
+                                        )
+                                    }
                                     .clickable { isPlayerExpanded = true },
                                 shape = RoundedCornerShape(18.dp),
                                 color = palette.elevatedSurface.copy(alpha = 0.92f),
@@ -534,6 +570,7 @@ private fun PrivateTubeRoot(
                         }
 
                         AmbientBottomBar(activeTab = activeTab, onSelect = { activeTab = it })
+                        }
                     }
                 }
             }
@@ -563,9 +600,34 @@ private fun PrivateTubeRoot(
 @Composable
 private fun AmbientBottomBar(activeTab: MainTab, onSelect: (MainTab) -> Unit) {
     val palette = LocalAmbientPalette.current
-    Surface(modifier = Modifier.fillMaxWidth(), color = palette.background, border = BorderStroke(0.5.dp, palette.glassBorder)) {
+    val glassGradient = Brush.verticalGradient(
+        listOf(
+            palette.elevatedSurface.copy(alpha = 0.84f),
+            palette.background.copy(alpha = 0.74f)
+        )
+    )
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 22.dp, end = 22.dp, top = 6.dp, bottom = 14.dp)
+            .shadow(18.dp, RoundedCornerShape(28.dp))
+            .clip(RoundedCornerShape(28.dp))
+            .background(glassGradient)
+            .border(
+                width = 1.dp,
+                brush = Brush.verticalGradient(
+                    listOf(
+                        palette.primaryText.copy(alpha = 0.28f),
+                        palette.glassBorder.copy(alpha = 0.14f)
+                    )
+                ),
+                shape = RoundedCornerShape(28.dp)
+            )
+    ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 10.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -586,10 +648,17 @@ private fun NavDockItem(
     onSelect: (MainTab) -> Unit
 ) {
     val palette = LocalAmbientPalette.current
+    val scale by animateFloatAsState(
+        targetValue = if (selected) 1.08f else 1.0f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "navScale"
+    )
     Box(
         modifier = Modifier
-            .size(44.dp)
-            .clip(RoundedCornerShape(14.dp))
+            .scale(scale)
+            .size(46.dp)
+            .shadow(if (selected) 8.dp else 0.dp, RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(16.dp))
             .background(if (selected) palette.navSelectionBackground else Color.Transparent)
             .clickable { onSelect(tab) },
         contentAlignment = Alignment.Center

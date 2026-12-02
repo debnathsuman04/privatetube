@@ -10,7 +10,14 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -367,6 +374,12 @@ fun PlayerScreen(
                     }
 
                     else -> {
+                        var artDragX by remember { mutableFloatStateOf(0f) }
+                        val animatedArtOffsetX by animateFloatAsState(
+                            targetValue = artDragX.coerceIn(-120f, 120f),
+                            animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                            label = "artSwipeOffset"
+                        )
                         AnimatedContent(
                             targetState = activeItem?.thumbnailUrl,
                             transitionSpec = { fadeIn() togetherWith fadeOut() },
@@ -376,6 +389,21 @@ fun PlayerScreen(
                                 modifier = Modifier
                                     .fillMaxWidth(0.84f)
                                     .aspectRatio(1f)
+                                    .offset { IntOffset(animatedArtOffsetX.roundToInt(), 0) }
+                                    .pointerInput(state.hasNext, state.hasPrevious) {
+                                        detectHorizontalDragGestures(
+                                            onDragEnd = {
+                                                if (artDragX < -90f && state.hasNext) {
+                                                    PlaybackCoordinator.skipNext()
+                                                } else if (artDragX > 90f && state.hasPrevious) {
+                                                    PlaybackCoordinator.skipPrevious()
+                                                }
+                                                artDragX = 0f
+                                            },
+                                            onDragCancel = { artDragX = 0f },
+                                            onHorizontalDrag = { _, dragAmount -> artDragX += dragAmount }
+                                        )
+                                    }
                                     .shadow(24.dp, RoundedCornerShape(20.dp))
                                     .clip(RoundedCornerShape(20.dp))
                                     .background(palette.elevatedSurface)

@@ -1,9 +1,18 @@
 package com.privatetube.app.ui.home
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,6 +23,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -30,8 +40,6 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -45,6 +53,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -52,6 +61,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
@@ -62,13 +76,10 @@ import coil3.compose.AsyncImage
 import com.privatetube.app.data.download.DownloadManager
 import com.privatetube.app.data.extractor.FeedAggregator
 import com.privatetube.app.data.extractor.NetworkMeterHelper
-import com.privatetube.app.data.extractor.YouTubeRepository
 import com.privatetube.app.data.local.PrivateTubeDatabase
 import com.privatetube.app.data.local.RoomLocalLibraryStore
 import com.privatetube.app.data.preferences.AppSettingsState
 import com.privatetube.app.data.preferences.PlaybackPreferences
-import com.privatetube.app.domain.model.ExtractorResult
-import com.privatetube.app.domain.model.SearchResultItem
 import com.privatetube.app.domain.model.VideoSummary
 import com.privatetube.app.ui.splash.timeGreeting
 import com.privatetube.app.ui.theme.AmbientMoodArtwork
@@ -132,6 +143,7 @@ fun HomeScreen(
     var subscriptionFeed by remember { mutableStateOf<List<VideoSummary>>(emptyList()) }
     var isLoadingFeed by remember { mutableStateOf(false) }
     var feedMessage by remember { mutableStateOf<String?>(null) }
+    var sectionSwipeDrag by remember { mutableFloatStateOf(0f) }
 
     fun loadTrending(force: Boolean = false) {
         scope.launch {
@@ -190,13 +202,32 @@ fun HomeScreen(
         }
     }
 
-    // Priority 2: Report visible screen artwork so theme adapts even when no music is playing
     val visibleScreenArt = featuredCards.firstOrNull { !it.thumbnailUrl.isNullOrBlank() }?.thumbnailUrl
     LaunchedEffect(visibleScreenArt) {
         onActiveArtworkDetected(visibleScreenArt)
     }
 
-    Box(modifier = Modifier.fillMaxSize().background(palette.background)) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(palette.background)
+            .pointerInput(selectedSection) {
+                detectHorizontalDragGestures(
+                    onDragStart = { sectionSwipeDrag = 0f },
+                    onDragEnd = {
+                        val all = HomeSection.entries
+                        val idx = all.indexOf(selectedSection)
+                        if (sectionSwipeDrag < -110f && idx < all.lastIndex) {
+                            selectedSection = all[idx + 1]
+                        } else if (sectionSwipeDrag > 110f && idx > 0) {
+                            selectedSection = all[idx - 1]
+                        }
+                        sectionSwipeDrag = 0f
+                    },
+                    onHorizontalDrag = { _, dragAmount -> sectionSwipeDrag += dragAmount }
+                )
+            }
+    ) {
         DynamicAtmosphericBackdrop(
             artworkUrl = activeBackdropArtworkUrl ?: visibleScreenArt,
             modifier = Modifier.fillMaxSize()
@@ -204,7 +235,7 @@ fun HomeScreen(
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = 28.dp),
+            contentPadding = PaddingValues(bottom = 170.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
             // Greeting Header + Subtle Search Trigger
@@ -220,7 +251,6 @@ fun HomeScreen(
                         Text(
                             text = timeGreeting(),
                             style = MaterialTheme.typography.headlineLarge,
-                            fontWeight = FontWeight.Medium,
                             color = palette.primaryText
                         )
                         Spacer(modifier = Modifier.height(6.dp))
@@ -232,7 +262,8 @@ fun HomeScreen(
                     }
                     Surface(
                         modifier = Modifier
-                            .size(42.dp)
+                            .size(44.dp)
+                            .shadow(8.dp, CircleShape)
                             .clip(CircleShape)
                             .clickable(onClick = onOpenSearch),
                         shape = CircleShape,
@@ -254,12 +285,7 @@ fun HomeScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = "New release",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Medium,
-                            color = palette.primaryText
-                        )
+                        Text("New release", style = MaterialTheme.typography.titleMedium, color = palette.primaryText)
                         if (isLoadingFeed) {
                             CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = palette.primaryAccent)
                         }
@@ -295,72 +321,48 @@ fun HomeScreen(
             // "Ambience for..." Mood Cards
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(
-                        text = "Ambience for...",
-                        modifier = Modifier.padding(horizontal = 20.dp),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Medium,
-                        color = palette.primaryText
-                    )
+                    Text("Ambience for...", modifier = Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.titleMedium, color = palette.primaryText)
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = 20.dp),
                         horizontalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
                         items(AmbientCategories) { cat ->
                             Column(
-                                modifier = Modifier
-                                    .width(86.dp)
-                                    .clickable { onSearchMood(cat.query) },
+                                modifier = Modifier.width(86.dp).clickable { onSearchMood(cat.query) },
                                 horizontalAlignment = Alignment.Start
                             ) {
                                 Box(
                                     modifier = Modifier
                                         .size(86.dp)
+                                        .shadow(8.dp, RoundedCornerShape(16.dp))
                                         .clip(RoundedCornerShape(16.dp))
                                         .border(1.dp, palette.glassBorder, RoundedCornerShape(16.dp))
                                 ) {
                                     AmbientMoodArtwork(moodKey = cat.label, modifier = Modifier.fillMaxSize())
                                 }
                                 Spacer(modifier = Modifier.height(6.dp))
-                                Text(
-                                    text = cat.label,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = palette.primaryText,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                Text(cat.label, style = MaterialTheme.typography.labelMedium, color = palette.primaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }
                 }
             }
 
-            // Section Filter Pills
+            // 3D Elevated Tactile Section Buttons (Trending, Subscriptions, Watch History, Saved, Downloads)
             item {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 20.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        .padding(horizontal = 20.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     HomeSection.entries.forEach { section ->
-                        val selected = selectedSection == section
-                        AssistChip(
-                            onClick = { selectedSection = section },
-                            label = {
-                                Text(
-                                    text = section.label,
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
-                                )
-                            },
-                            shape = RoundedCornerShape(14.dp),
-                            colors = AssistChipDefaults.assistChipColors(
-                                containerColor = if (selected) palette.controlHighlight else palette.glassOverlay,
-                                labelColor = if (selected) palette.primaryText else palette.secondaryText
-                            ),
-                            border = BorderStroke(1.dp, if (selected) palette.primaryAccent else palette.glassBorder)
+                        ElevatedSectionPill(
+                            label = section.label,
+                            selected = selectedSection == section,
+                            onClick = { selectedSection = section }
                         )
                     }
                     if (selectedSection == HomeSection.TRENDING || selectedSection == HomeSection.SUBSCRIPTIONS) {
@@ -387,95 +389,106 @@ fun HomeScreen(
                 }
             }
 
-            when (selectedSection) {
-                HomeSection.TRENDING -> {
-                    items(trendingItems, key = { "tr_${it.url}" }) { video ->
-                        AmbientTrackRow(video = video, onPlay = { onPlayVideo(video) }, onDownload = { onRequestDownload(video, "AUDIO") })
-                    }
-                }
-                HomeSection.SUBSCRIPTIONS -> {
-                    if (subscriptions.isEmpty()) {
-                        item { EmptyAmbientHint("Subscribe to channels in the player to see their calm releases here.") }
-                    } else {
-                        items(subscriptionFeed, key = { "sub_${it.url}" }) { video ->
-                            AmbientTrackRow(video = video, onPlay = { onPlayVideo(video) }, onDownload = { onRequestDownload(video, "AUDIO") })
-                        }
-                    }
-                }
-                HomeSection.HISTORY -> {
-                    if (history.isEmpty()) {
-                        item { EmptyAmbientHint("Your recently listened tracks will appear here.") }
-                    } else {
-                        items(history.take(20), key = { "hist_${it.videoUrl}" }) { h ->
-                            val v = VideoSummary(h.videoUrl, h.title, h.uploaderName, null, h.thumbnailUrl, h.durationSeconds, 0L, false)
-                            AmbientTrackRow(video = v, onPlay = { onPlayVideo(v) }, onDownload = { onRequestDownload(v, "AUDIO") })
-                        }
-                    }
-                }
-                HomeSection.SAVED -> {
-                    if (savedItems.isEmpty()) {
-                        item { EmptyAmbientHint("Save tracks to a playlist from the player to keep them here.") }
-                    } else {
-                        items(savedItems, key = { "sav_${it.videoUrl}" }) { item ->
-                            val v = VideoSummary(item.videoUrl, item.title, item.uploaderName, null, item.thumbnailUrl, item.durationSeconds, 0L, false)
-                            AmbientTrackRow(video = v, onPlay = { onPlayVideo(v) }, onDownload = { onRequestDownload(v, "AUDIO") })
-                        }
-                    }
-                }
-                HomeSection.DOWNLOADS -> {
-                    if (downloads.isEmpty()) {
-                        item { EmptyAmbientHint("Offline audio & video downloads will appear here. Saved to Download/PrivateTube/.") }
-                    } else {
-                        items(downloads, key = { it.downloadId }) { dl ->
-                            Card(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 20.dp)
-                                    .clickable(enabled = dl.status == "COMPLETED" && dl.fileUri != null) {
-                                        dl.fileUri?.let { uri ->
-                                            onPlayOffline(uri, dl.title, dl.uploaderName, dl.thumbnailUrl, dl.mediaType == "AUDIO")
-                                        }
-                                    },
-                                shape = RoundedCornerShape(16.dp),
-                                colors = CardDefaults.cardColors(containerColor = palette.cardBackground.copy(alpha = 0.88f)),
-                                border = BorderStroke(1.dp, palette.glassBorder)
-                            ) {
-                                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                        AsyncImage(
-                                            model = dl.thumbnailUrl,
-                                            contentDescription = dl.title,
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier.size(64.dp, 46.dp).clip(RoundedCornerShape(10.dp))
-                                        )
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(dl.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = palette.primaryText)
-                                            val statusLine = when (dl.status) {
-                                                "RUNNING" -> "${dl.mediaType} • Downloading ${dl.progressPercent}%"
-                                                "QUEUED" -> "${dl.mediaType} • Queued (waiting for network)"
-                                                "COMPLETED" -> "${dl.mediaType} • Ready offline"
-                                                "FAILED" -> "${dl.mediaType} • Failed: ${dl.errorMessage ?: "error"}"
-                                                else -> "${dl.mediaType} • ${dl.status}"
-                                            }
-                                            Text(statusLine, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall, color = if (dl.status == "FAILED") palette.error else palette.secondaryText)
-                                        }
-                                        if (dl.status == "RUNNING" || dl.status == "QUEUED") {
-                                            IconButton(onClick = { scope.launch { downloadManager.cancelDownload(dl.downloadId) } }) {
-                                                Icon(Icons.Default.Close, contentDescription = "Cancel", tint = palette.secondaryText)
-                                            }
-                                        } else {
-                                            IconButton(onClick = { scope.launch { downloadManager.deleteRecord(dl.downloadId) } }) {
-                                                Icon(Icons.Default.Delete, contentDescription = "Remove", tint = palette.secondaryText)
-                                            }
-                                        }
+            // Animated Section Content
+            item {
+                AnimatedContent(
+                    targetState = selectedSection,
+                    transitionSpec = { fadeIn() togetherWith fadeOut() },
+                    label = "homeSectionContent"
+                ) { activeSec ->
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        when (activeSec) {
+                            HomeSection.TRENDING -> {
+                                trendingItems.forEach { video ->
+                                    AmbientTrackRow(video = video, onPlay = { onPlayVideo(video) }, onDownload = { onRequestDownload(video, "AUDIO") })
+                                }
+                            }
+                            HomeSection.SUBSCRIPTIONS -> {
+                                if (subscriptions.isEmpty()) {
+                                    EmptyAmbientHint("Subscribe to channels in the player to see their calm releases here.")
+                                } else {
+                                    subscriptionFeed.forEach { video ->
+                                        AmbientTrackRow(video = video, onPlay = { onPlayVideo(video) }, onDownload = { onRequestDownload(video, "AUDIO") })
                                     }
-                                    if (dl.status == "RUNNING" || dl.status == "QUEUED") {
-                                        LinearProgressIndicator(
-                                            progress = { (dl.progressPercent / 100f).coerceIn(0f, 1f) },
-                                            modifier = Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)),
-                                            color = palette.progressBar,
-                                            trackColor = palette.glassBorder
-                                        )
+                                }
+                            }
+                            HomeSection.HISTORY -> {
+                                if (history.isEmpty()) {
+                                    EmptyAmbientHint("Your recently listened tracks will appear here.")
+                                } else {
+                                    history.take(20).forEach { h ->
+                                        val v = VideoSummary(h.videoUrl, h.title, h.uploaderName, null, h.thumbnailUrl, h.durationSeconds, 0L, false)
+                                        AmbientTrackRow(video = v, onPlay = { onPlayVideo(v) }, onDownload = { onRequestDownload(v, "AUDIO") })
+                                    }
+                                }
+                            }
+                            HomeSection.SAVED -> {
+                                if (savedItems.isEmpty()) {
+                                    EmptyAmbientHint("Save tracks to a playlist from the player to keep them here.")
+                                } else {
+                                    savedItems.forEach { item ->
+                                        val v = VideoSummary(item.videoUrl, item.title, item.uploaderName, null, item.thumbnailUrl, item.durationSeconds, 0L, false)
+                                        AmbientTrackRow(video = v, onPlay = { onPlayVideo(v) }, onDownload = { onRequestDownload(v, "AUDIO") })
+                                    }
+                                }
+                            }
+                            HomeSection.DOWNLOADS -> {
+                                if (downloads.isEmpty()) {
+                                    EmptyAmbientHint("Offline audio & video downloads will appear here. Saved to Download/PrivateTube/.")
+                                } else {
+                                    downloads.forEach { dl ->
+                                        Card(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 20.dp)
+                                                .clickable(enabled = dl.status == "COMPLETED" && dl.fileUri != null) {
+                                                    dl.fileUri?.let { uri ->
+                                                        onPlayOffline(uri, dl.title, dl.uploaderName, dl.thumbnailUrl, dl.mediaType == "AUDIO")
+                                                    }
+                                                },
+                                            shape = RoundedCornerShape(16.dp),
+                                            colors = CardDefaults.cardColors(containerColor = palette.cardBackground.copy(alpha = 0.88f)),
+                                            border = BorderStroke(1.dp, palette.glassBorder)
+                                        ) {
+                                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                                    AsyncImage(
+                                                        model = dl.thumbnailUrl,
+                                                        contentDescription = dl.title,
+                                                        contentScale = ContentScale.Crop,
+                                                        modifier = Modifier.size(64.dp, 46.dp).clip(RoundedCornerShape(10.dp))
+                                                    )
+                                                    Column(modifier = Modifier.weight(1f)) {
+                                                        Text(dl.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = palette.primaryText)
+                                                        val statusLine = when (dl.status) {
+                                                            "RUNNING" -> "${dl.mediaType} • Downloading ${dl.progressPercent}%"
+                                                            "QUEUED" -> "${dl.mediaType} • Queued (waiting for network)"
+                                                            "COMPLETED" -> "${dl.mediaType} • Ready offline"
+                                                            "FAILED" -> "${dl.mediaType} • Failed: ${dl.errorMessage ?: "error"}"
+                                                            else -> "${dl.mediaType} • ${dl.status}"
+                                                        }
+                                                        Text(statusLine, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall, color = if (dl.status == "FAILED") palette.error else palette.secondaryText)
+                                                    }
+                                                    if (dl.status == "RUNNING" || dl.status == "QUEUED") {
+                                                        IconButton(onClick = { scope.launch { downloadManager.cancelDownload(dl.downloadId) } }) {
+                                                            Icon(Icons.Default.Close, contentDescription = "Cancel", tint = palette.secondaryText)
+                                                        }
+                                                    } else {
+                                                        IconButton(onClick = { scope.launch { downloadManager.deleteRecord(dl.downloadId) } }) {
+                                                            Icon(Icons.Default.Delete, contentDescription = "Remove", tint = palette.secondaryText)
+                                                        }
+                                                    }
+                                                }
+                                                if (dl.status == "RUNNING" || dl.status == "QUEUED") {
+                                                    LinearProgressIndicator(
+                                                        progress = { (dl.progressPercent / 100f).coerceIn(0f, 1f) },
+                                                        modifier = Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)),
+                                                        color = palette.progressBar,
+                                                        trackColor = palette.glassBorder
+                                                    )
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -487,11 +500,83 @@ fun HomeScreen(
     }
 }
 
+/**
+ * Tactile 3D-feel section button: lifts upward, grows slightly taller & bolder,
+ * and reveals a bevel highlight & drop shadow when selected.
+ */
+@Composable
+private fun ElevatedSectionPill(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    val palette = LocalAmbientPalette.current
+    val liftY by animateDpAsState(
+        targetValue = if (selected) (-3).dp else 0.dp,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "pillLift"
+    )
+    val verticalPad by animateDpAsState(
+        targetValue = if (selected) 11.dp else 8.dp,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "pillPad"
+    )
+    val scale by animateFloatAsState(
+        targetValue = if (selected) 1.05f else 1.0f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "pillScale"
+    )
+    val elevation by animateDpAsState(
+        targetValue = if (selected) 12.dp else 2.dp,
+        label = "pillElevation"
+    )
+
+    val bgBrush = if (selected) {
+        Brush.verticalGradient(
+            listOf(
+                palette.primaryAccent.copy(alpha = 0.92f),
+                palette.primaryAccent.copy(alpha = 0.68f)
+            )
+        )
+    } else {
+        Brush.verticalGradient(
+            listOf(
+                palette.elevatedSurface.copy(alpha = 0.88f),
+                palette.cardBackground.copy(alpha = 0.72f)
+            )
+        )
+    }
+
+    Box(
+        modifier = Modifier
+            .offset(y = liftY)
+            .scale(scale)
+            .shadow(elevation, RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(18.dp))
+            .background(bgBrush)
+            .border(
+                width = if (selected) 1.5.dp else 1.dp,
+                color = if (selected) palette.primaryText.copy(alpha = 0.55f) else palette.glassBorder,
+                shape = RoundedCornerShape(18.dp)
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = verticalPad),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+            color = if (selected) palette.background else palette.primaryText.copy(alpha = 0.90f)
+        )
+    }
+}
+
 @Composable
 private fun FrostedReleaseCard(video: VideoSummary, onPlay: () -> Unit) {
     val palette = LocalAmbientPalette.current
     Surface(
-        modifier = Modifier.width(292.dp).clickable(onClick = onPlay),
+        modifier = Modifier.width(292.dp).shadow(10.dp, RoundedCornerShape(18.dp)).clickable(onClick = onPlay),
         shape = RoundedCornerShape(18.dp),
         color = palette.glassOverlay,
         border = BorderStroke(1.dp, palette.glassBorder)
@@ -546,7 +631,7 @@ private fun AmbientTrackRow(video: VideoSummary, onPlay: () -> Unit, onDownload:
     Surface(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).clickable(onClick = onPlay),
         shape = RoundedCornerShape(16.dp),
-        color = palette.cardBackground.copy(alpha = 0.84f),
+        color = palette.cardBackground.copy(alpha = 0.86f),
         border = BorderStroke(1.dp, palette.glassBorder)
     ) {
         Row(
@@ -556,7 +641,7 @@ private fun AmbientTrackRow(video: VideoSummary, onPlay: () -> Unit, onDownload:
         ) {
             AsyncImage(model = video.thumbnailUrl, contentDescription = video.title, contentScale = ContentScale.Crop, modifier = Modifier.size(64.dp, 48.dp).clip(RoundedCornerShape(10.dp)))
             Column(modifier = Modifier.weight(1f)) {
-                Text(video.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Normal, color = palette.primaryText, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(video.title, style = MaterialTheme.typography.bodyMedium, color = palette.primaryText, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = buildString {
