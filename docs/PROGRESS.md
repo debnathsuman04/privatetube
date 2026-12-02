@@ -5,4 +5,4 @@
 - [x] **Phase 3 (`v0.3.0`)**: Media3 ExoPlayer engine, 2 MB range-chunked streaming, atomic dual-track 403/410 recovery, PiP aspect ratio, queue & background service.
 - [x] **Phase 4 (`v0.4.0`)**: Room v1 local-first storage, atomic validate-before-wipe NewPipe & Full Backup SAF import/export, throttled watch-position resume.
 - [x] **Phase 5 (`v0.5.0`)**: Room Migration 1->2, offline audio/video downloads, live synced lyrics (LRCLIB + privacy toggle), Equalizer, Data Saver, selectable audio bitrate.
-- [/] **Phase 6 (`v6.1.0` — In Progress, awaiting CI green on `main`)**: Nature-inspired ambient UI/UX overhaul, minimalist wave-mountain-leaf adaptive vector logo, dynamic collapsible blurred-artwork player with related tracks browsing underneath, functional Shuffle & Repeat, and Obtainium/Distribution documentation.
+- [x] **Phase 6 (`v6.1.0`)**: Nature-inspired ambient UI/UX overhaul, minimalist wave-mountain-leaf adaptive vector logo, dynamic collapsible blurred-artwork player with related tracks browsing underneath, functional Shuffle & Repeat, and Obtainium/Distribution documentation.
