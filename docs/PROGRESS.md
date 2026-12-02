@@ -1,17 +1,19 @@
 # Build Progress
 
 ## Phase 1 — Repo, Signing & CI/CD
-- **Status:** Complete (`v0.1.0` green CI, signed APK verified on phone)
-- **Notes:** Bumped `compileSdk` to `37`, Kotlin to `2.4.21`, and added R8 `-dontwarn` rules for Rhino desktop JDK refs.
+- **Status:** Complete (`v0.1.0`)
 
 ## Phase 2 — Extractor Bridge
-- **Status:** Built & ready for CI + on-device search test (`v0.2.0`)
-- **Built:**
-  - `OkHttpDownloader` (30s timeouts, localization headers, HTTP 429 -> `ReCaptchaException`).
-  - `ExtractorInitializer` (configurable country/language `NewPipe.init`).
-  - `YouTubeModels` (clean domain models + sealed `ExtractorResult` / `ExtractorError`).
-  - `ExtractorErrorMapper` (Network, BotCheck, AgeRestricted, Unavailable, Unknown).
-  - `NewPipeYouTubeDataSource` + `YouTubeRepository` (Search, StreamInfo, Channel videos tab, Playlist, Related items on `Dispatchers.IO`).
-  - Phase 2 AMOLED Search & Stream Inspector screen in `MainActivity.kt` for live phone testing.
-  - Unit tests (`OkHttpDownloaderTest`, `YouTubeRepositoryTest`) + updated `ExtractorSmokeTest`.
-- **Next:** Phase 3 — Playback & Background Audio (Media3 + `PlaybackService` + `StreamResolver` + PiP + Queue).
+- **Status:** Complete (`v0.2.0` — live search and 1080p stream resolution verified on device)
+
+## Phase 3 — Playback, Background Audio, Queue, PiP & About Page
+- **Status:** In Progress — Hardening fixes packaged; awaiting push & green CI before tagging `v0.3.0`
+- **Implemented:**
+  - `FastHttpClient` + 15-minute `StreamInfo` cache + low-latency Media3 `DefaultLoadControl` + `YouTubeDataSourceFactory` (2 MB range-chunked OkHttp).
+  - `StreamResolver` (H.264/VP9 > AV1, adaptive pair -> progressive 360p fallback, Live HLS/DASH direct manifest, Audio-only).
+  - `StreamRecoveryController` (atomic dual-track rebuild from single fresh `StreamInfo` on HTTP 403/410, per-item 2-retry cap, explicit Retry-Exhausted error state + manual Retry reset).
+  - `PipAspectRatioHelper` + `Player.Listener.onVideoSizeChanged` (real video dimensions clamped to Android's `[1:2.39 .. 2.39:1]` PiP range; PiP skipped in `AUDIO` mode).
+  - `PlaybackPreferences` (DataStore) + `PlaybackQueueManager` + `PlaybackService` (`MediaSessionService`, lock-screen/PiP Next & Prev forwarding).
+  - `PlayerScreen` (centered error state with Retry + uninterrupted queue navigation), persistent Mini-Player, and `AboutScreen` (Developer: **SuPra D**, manual-only updates).
+  - Unit tests: `StreamResolverTest`, `PlaybackQueueManagerTest`, `StreamRecoveryControllerTest`, `PipAspectRatioHelperTest`.
+- **Gate Remaining:** Push to `main`, confirm green `CI` (`lintDebug`, `testDebugUnitTest`, `assembleDebug`), then run phone manual checklist before tagging `v0.3.0`.
