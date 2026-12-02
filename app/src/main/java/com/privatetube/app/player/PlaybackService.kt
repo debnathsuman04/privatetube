@@ -47,6 +47,7 @@ import kotlinx.coroutines.launch
 @OptIn(UnstableApi::class)
 class PlaybackService : MediaSessionService(), PlaybackCoordinator.ServiceCallback {
 
+    private var sleepTimerJob: Job? = null
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var preferences: PlaybackPreferences
     private lateinit var libraryStore: RoomLocalLibraryStore
