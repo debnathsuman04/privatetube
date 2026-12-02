@@ -421,7 +421,7 @@ private fun PrivateTubeRoot(
                                                 Text(err, modifier = Modifier.padding(14.dp), color = palette.error)
                                             }
                                         }
-                                        LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        LazyColumn(modifier = Modifier.weight(1f), contentPadding = PaddingValues(bottom = 210.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                             items(results) { item ->
                                                 if (item is SearchResultItem.Video) {
                                                     Surface(
@@ -602,8 +602,8 @@ private fun AmbientBottomBar(activeTab: MainTab, onSelect: (MainTab) -> Unit) {
     val palette = LocalAmbientPalette.current
     val glassGradient = Brush.verticalGradient(
         listOf(
-            palette.elevatedSurface.copy(alpha = 0.84f),
-            palette.background.copy(alpha = 0.74f)
+            palette.elevatedSurface.copy(alpha = 0.94f),
+            palette.background.copy(alpha = 0.90f)
         )
     )
     Box(

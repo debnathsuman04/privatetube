@@ -59,7 +59,7 @@ fun SettingsScreen(
             .fillMaxSize()
             .background(palette.background)
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 20.dp),
+            .padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 210.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Text("Profile & Settings", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Medium, color = palette.primaryText)

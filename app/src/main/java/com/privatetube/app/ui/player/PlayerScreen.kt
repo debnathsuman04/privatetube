@@ -3,6 +3,9 @@ package com.privatetube.app.ui.player
 import android.os.Build
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -29,7 +32,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -42,6 +47,7 @@ import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PictureInPictureAlt
@@ -140,6 +146,7 @@ fun PlayerScreen(
     var showQueueDialog by remember { mutableStateOf(false) }
     var showPlaylistPicker by remember { mutableStateOf(false) }
     var showDownloadMenu by remember { mutableStateOf(false) }
+    var showRelatedSheet by remember { mutableStateOf(false) }
     var totalDragY by remember { mutableFloatStateOf(0f) }
 
     val activeItem = state.currentItem
@@ -420,82 +427,233 @@ fun PlayerScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
-            Text(
-                text = activeItem?.title ?: "Nothing playing",
-                style = MaterialTheme.typography.headlineSmall.copy(fontFamily = FontFamily.Serif),
-                color = palette.primaryText,
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(activeItem?.uploaderName ?: "", style = MaterialTheme.typography.bodyMedium, color = palette.secondaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (state.actualAudioBitrateKbps > 0 || state.activeResolutionLabel.isNotBlank()) {
-                Spacer(modifier = Modifier.height(4.dp))
-                val qualityText = if (state.playbackMode == PlaybackMode.AUDIO && state.actualAudioBitrateKbps > 0) {
-                    "Target: ${state.targetAudioBitrateKbps} kbps · Using: ${state.actualAudioBitrateKbps} kbps"
-                } else {
-                    state.activeResolutionLabel
-                }
-                if (qualityText.isNotBlank()) {
-                    Text(qualityText, style = MaterialTheme.typography.labelSmall, color = palette.secondaryText.copy(alpha = 0.78f))
-                }
-            }
-
-            Spacer(modifier = Modifier.height(18.dp))
-
-            val duration = state.durationMs.coerceAtLeast(1L)
-            val sliderPos = if (state.isLive) 1f else (state.positionMs.toFloat() / duration.toFloat()).coerceIn(0f, 1f)
-            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(if (state.isLive) "LIVE" else formatClock(state.positionMs), style = MaterialTheme.typography.labelSmall, color = palette.secondaryText)
-                Slider(
-                    value = sliderPos,
-                    onValueChange = { frac -> if (!state.isLive && state.durationMs > 0L) player?.seekTo((frac * state.durationMs).toLong()) },
-                    modifier = Modifier.weight(1f),
-                    colors = SliderDefaults.colors(
-                        thumbColor = palette.progressBar,
-                        activeTrackColor = palette.progressBar,
-                        inactiveTrackColor = palette.glassBorder
-                    )
+            // Wide Frosted-Glass Control Pill matching active ambient colours + Swipe-Up / Tap Related Songs
+            val relatedSongs = state.currentDetails?.relatedItems.orEmpty()
+            var pillDragY by remember { mutableFloatStateOf(0f) }
+            val glassPillGradient = Brush.verticalGradient(
+                listOf(
+                    palette.elevatedSurface.copy(alpha = 0.78f),
+                    palette.background.copy(alpha = 0.86f)
                 )
-                Text(if (state.isLive) "" else formatClock(state.durationMs), style = MaterialTheme.typography.labelSmall, color = palette.secondaryText)
-            }
+            )
 
-            Spacer(modifier = Modifier.height(12.dp))
-
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { PlaybackCoordinator.toggleShuffle() }) {
-                    Icon(Icons.Default.Shuffle, contentDescription = "Shuffle", tint = if (state.isShuffleEnabled) palette.primaryAccent else palette.secondaryText, modifier = Modifier.size(22.dp))
-                }
-                IconButton(onClick = { PlaybackCoordinator.skipPrevious() }, enabled = state.hasPrevious) {
-                    Icon(Icons.Default.SkipPrevious, contentDescription = "Previous", tint = if (state.hasPrevious) palette.primaryText else palette.secondaryText.copy(alpha = 0.4f), modifier = Modifier.size(28.dp))
-                }
-                Surface(
-                    modifier = Modifier.size(64.dp).clip(CircleShape).clickable { if (player?.isPlaying == true) player.pause() else player?.play() },
-                    shape = CircleShape,
-                    color = palette.controlHighlight,
-                    border = BorderStroke(1.dp, palette.glassBorder)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .shadow(20.dp, RoundedCornerShape(28.dp))
+                    .clip(RoundedCornerShape(28.dp))
+                    .background(glassPillGradient)
+                    .border(
+                        width = 1.dp,
+                        brush = Brush.verticalGradient(
+                            listOf(
+                                palette.primaryText.copy(alpha = 0.26f),
+                                palette.glassBorder.copy(alpha = 0.14f)
+                            )
+                        ),
+                        shape = RoundedCornerShape(28.dp)
+                    )
+                    .pointerInput(showRelatedSheet) {
+                        detectVerticalDragGestures(
+                            onDragStart = { pillDragY = 0f },
+                            onDragEnd = {
+                                if (pillDragY < -55f) {
+                                    showRelatedSheet = true
+                                } else if (pillDragY > 55f && showRelatedSheet) {
+                                    showRelatedSheet = false
+                                }
+                                pillDragY = 0f
+                            },
+                            onVerticalDrag = { _, dragAmount -> pillDragY += dragAmount }
+                        )
+                    }
+                    .padding(horizontal = 18.dp, vertical = 14.dp)
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(if (state.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, contentDescription = "Play/Pause", tint = palette.primaryText, modifier = Modifier.size(30.dp))
+                    // Track Title, Channel & Quality
+                    Text(
+                        text = activeItem?.title ?: "Nothing playing",
+                        style = MaterialTheme.typography.titleLarge.copy(fontFamily = FontFamily.Serif),
+                        color = palette.primaryText,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = activeItem?.uploaderName ?: "",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = palette.secondaryText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (state.actualAudioBitrateKbps > 0 || state.activeResolutionLabel.isNotBlank()) {
+                        Spacer(modifier = Modifier.height(2.dp))
+                        val qualityText = if (state.playbackMode == PlaybackMode.AUDIO && state.actualAudioBitrateKbps > 0) {
+                            "Target: ${state.targetAudioBitrateKbps} kbps · Using: ${state.actualAudioBitrateKbps} kbps"
+                        } else {
+                            state.activeResolutionLabel
+                        }
+                        if (qualityText.isNotBlank()) {
+                            Text(qualityText, style = MaterialTheme.typography.labelSmall, color = palette.secondaryText.copy(alpha = 0.72f))
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    // Sleek Timeline Slider
+                    val duration = state.durationMs.coerceAtLeast(1L)
+                    val sliderPos = if (state.isLive) 1f else (state.positionMs.toFloat() / duration.toFloat()).coerceIn(0f, 1f)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(if (state.isLive) "LIVE" else formatClock(state.positionMs), style = MaterialTheme.typography.labelSmall, color = palette.secondaryText)
+                        Slider(
+                            value = sliderPos,
+                            onValueChange = { frac -> if (!state.isLive && state.durationMs > 0L) player?.seekTo((frac * state.durationMs).toLong()) },
+                            modifier = Modifier.weight(1f).height(28.dp),
+                            colors = SliderDefaults.colors(
+                                thumbColor = palette.progressBar,
+                                activeTrackColor = palette.progressBar,
+                                inactiveTrackColor = palette.glassBorder
+                            )
+                        )
+                        Text(if (state.isLive) "" else formatClock(state.durationMs), style = MaterialTheme.typography.labelSmall, color = palette.secondaryText)
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    // Minimalist Transport Controls inside the Glass Pill
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(onClick = { PlaybackCoordinator.toggleShuffle() }) {
+                            Icon(Icons.Default.Shuffle, contentDescription = "Shuffle", tint = if (state.isShuffleEnabled) palette.primaryAccent else palette.secondaryText, modifier = Modifier.size(21.dp))
+                        }
+                        IconButton(onClick = { PlaybackCoordinator.skipPrevious() }, enabled = state.hasPrevious) {
+                            Icon(Icons.Default.SkipPrevious, contentDescription = "Previous", tint = if (state.hasPrevious) palette.primaryText else palette.secondaryText.copy(alpha = 0.4f), modifier = Modifier.size(26.dp))
+                        }
+                        Surface(
+                            modifier = Modifier.size(58.dp).clip(CircleShape).clickable { if (player?.isPlaying == true) player.pause() else player?.play() },
+                            shape = CircleShape,
+                            color = palette.controlHighlight,
+                            border = BorderStroke(1.dp, palette.glassBorder)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(if (state.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, contentDescription = "Play/Pause", tint = palette.primaryText, modifier = Modifier.size(28.dp))
+                            }
+                        }
+                        IconButton(onClick = { PlaybackCoordinator.skipNext() }, enabled = state.hasNext) {
+                            Icon(Icons.Default.SkipNext, contentDescription = "Next", tint = if (state.hasNext) palette.primaryText else palette.secondaryText.copy(alpha = 0.4f), modifier = Modifier.size(26.dp))
+                        }
+                        IconButton(onClick = { PlaybackCoordinator.cycleRepeatMode() }) {
+                            Icon(
+                                imageVector = if (state.repeatMode == RepeatMode.ONE) Icons.Default.RepeatOne else Icons.Default.Repeat,
+                                contentDescription = "Repeat",
+                                tint = if (state.repeatMode != RepeatMode.OFF) palette.primaryAccent else palette.secondaryText,
+                                modifier = Modifier.size(21.dp)
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    // Clickable / Swipe-Up Handle Pill to Open Related Songs
+                    Surface(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .clickable { showRelatedSheet = !showRelatedSheet },
+                        shape = RoundedCornerShape(50),
+                        color = palette.primaryText.copy(alpha = 0.10f),
+                        border = BorderStroke(1.dp, palette.glassBorder)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (showRelatedSheet) Icons.Default.KeyboardArrowDown else Icons.Default.KeyboardArrowUp,
+                                contentDescription = "Toggle Related Songs",
+                                tint = palette.primaryAccent,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = if (showRelatedSheet) "Hide Related" else "Up Next & Related (${relatedSongs.size})",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = palette.primaryText
+                            )
+                        }
+                    }
+
+                    // Expandable Related Songs List directly inside the Glass Pill
+                    AnimatedVisibility(
+                        visible = showRelatedSheet,
+                        enter = expandVertically() + fadeIn(),
+                        exit = shrinkVertically() + fadeOut()
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 12.dp)
+                                .height(210.dp)
+                        ) {
+                            if (relatedSongs.isEmpty()) {
+                                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    Text("No related songs available yet.", style = MaterialTheme.typography.bodySmall, color = palette.secondaryText)
+                                }
+                            } else {
+                                LazyColumn(
+                                    modifier = Modifier.fillMaxSize(),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    items(relatedSongs.take(15), key = { it.url }) { rel ->
+                                        Surface(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable {
+                                                    PlaybackCoordinator.playVideo(rel)
+                                                    showRelatedSheet = false
+                                                },
+                                            shape = RoundedCornerShape(14.dp),
+                                            color = palette.cardBackground.copy(alpha = 0.72f),
+                                            border = BorderStroke(1.dp, palette.glassBorder)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(8.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                            ) {
+                                                AsyncImage(
+                                                    model = rel.thumbnailUrl,
+                                                    contentDescription = rel.title,
+                                                    contentScale = ContentScale.Crop,
+                                                    modifier = Modifier.size(52.dp, 40.dp).clip(RoundedCornerShape(8.dp))
+                                                )
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(rel.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = palette.primaryText)
+                                                    Text(rel.uploaderName, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall, color = palette.secondaryText)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
-                IconButton(onClick = { PlaybackCoordinator.skipNext() }, enabled = state.hasNext) {
-                    Icon(Icons.Default.SkipNext, contentDescription = "Next", tint = if (state.hasNext) palette.primaryText else palette.secondaryText.copy(alpha = 0.4f), modifier = Modifier.size(28.dp))
-                }
-                IconButton(onClick = { PlaybackCoordinator.cycleRepeatMode() }) {
-                    Icon(
-                        imageVector = if (state.repeatMode == RepeatMode.ONE) Icons.Default.RepeatOne else Icons.Default.Repeat,
-                        contentDescription = "Repeat",
-                        tint = if (state.repeatMode != RepeatMode.OFF) palette.primaryAccent else palette.secondaryText,
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(6.dp))
         }
     }
 

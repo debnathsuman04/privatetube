@@ -289,7 +289,7 @@ fun LibraryScreen(
                     }
                 }
             }
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            LazyColumn(contentPadding = PaddingValues(bottom = 210.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(items, key = { it.videoUrl }) { item ->
                     Surface(
                         modifier = Modifier.fillMaxWidth().clickable {
@@ -318,7 +318,7 @@ fun LibraryScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().background(palette.background),
-        contentPadding = PaddingValues(top = 20.dp, bottom = 28.dp),
+        contentPadding = PaddingValues(top = 20.dp, bottom = 210.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
         item {

@@ -235,7 +235,7 @@ fun HomeScreen(
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = 170.dp),
+            contentPadding = PaddingValues(bottom = 210.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
             // Greeting Header + Subtle Search Trigger
