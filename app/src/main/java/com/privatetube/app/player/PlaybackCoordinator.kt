@@ -74,7 +74,7 @@ object PlaybackCoordinator {
         fun setEqualizerEnabled(enabled: Boolean)
         fun selectEqualizerPreset(presetIndex: Int)
         fun setEqualizerBandLevel(bandIndex: Int, levelMb: Int)
-        fun dismissQualityDowngradeNotice()
+    fun dismissQualityDowngradeNotice()
         fun retryCurrent()
     }
 
@@ -101,7 +101,6 @@ object PlaybackCoordinator {
     fun setEqualizerEnabled(enabled: Boolean) = serviceCallback?.setEqualizerEnabled(enabled)
     fun selectEqualizerPreset(presetIndex: Int) = serviceCallback?.selectEqualizerPreset(presetIndex)
     fun setEqualizerBandLevel(bandIndex: Int, levelMb: Int) = serviceCallback?.setEqualizerBandLevel(bandIndex, levelMb)
-    fun dismissQualityDowngradeNotice()
-        fun dismissQualityDowngradeNotice() = serviceCallback?.dismissQualityDowngradeNotice()
+    fun dismissQualityDowngradeNotice() = serviceCallback?.dismissQualityDowngradeNotice()
     fun retryCurrent() = serviceCallback?.retryCurrent()
 }
