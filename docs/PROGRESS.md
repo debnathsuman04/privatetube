@@ -4,7 +4,7 @@
 - **Status:** Complete (`v0.1.0` through `v0.4.0` verified on phone)
 
 ## Phase 5 — 3-Style Blended UI/UX, Welcome Animation, Startup Hub, Live Lyrics, Downloads, Equalizer, Data Saver & Bitrate
-- **Status:** In Progress — Implemented & packaged; awaiting push & green CI before tagging `v0.5.0`
+- **Status:** Complete (`v0.5.0` — green CI with blended UI/UX, Welcome animation, Home Hub, Live Lyrics, WorkManager Downloads, Equalizer, Data Saver, Bitrate, and new logo)
 - **Implemented:**
   - Non-destructive Room `Migration(1, 2)` adding `downloads` table (zero `fallbackToDestructiveMigration`).
   - Welcome animation (`WelcomeOverlay`), Startup Home Hub (`Trending`, `Subscriptions` with Semaphore<=4 & Shorts filter, `Watch History`, `Saved for Later`, `Downloads`), 4-icon Bottom Navigation Dock, redesigned minimalist app logo.
