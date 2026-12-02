@@ -144,6 +144,14 @@ fun SettingsScreen(
 
         SettingsCard("Library & App") {
             LinkRow("Backup & Import", "Export or restore subscriptions, history, and playlists", onOpenBackup)
+            LinkRow("Clear Cache", "Free temporary image & stream cache without affecting saved data", {
+                runCatching {
+                    context.cacheDir.listFiles()?.forEach { f ->
+                        if (!f.name.startsWith("dl_")) f.deleteRecursively()
+                    }
+                }
+                Toast.makeText(context, "Temporary cache cleared", Toast.LENGTH_SHORT).show()
+            })
             LinkRow("Clear Watch History", "Erase all locally saved watch history", { showClearHistoryConfirm = true })
             LinkRow("About PrivateTube", "Version ${BuildConfig.VERSION_NAME} • Philosophy & privacy", onOpenAbout)
         }

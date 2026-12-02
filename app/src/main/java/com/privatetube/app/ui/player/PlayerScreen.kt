@@ -48,6 +48,7 @@ import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
@@ -121,6 +122,7 @@ import com.privatetube.app.data.local.entity.PlaylistItemEntity
 import com.privatetube.app.data.local.entity.SubscriptionEntity
 import com.privatetube.app.data.lyrics.LyricsRepository
 import com.privatetube.app.data.lyrics.LyricsState
+import com.privatetube.app.data.network.UrlSanitizer
 import com.privatetube.app.data.preferences.AppSettingsState
 import com.privatetube.app.data.preferences.PlaybackPreferences
 import com.privatetube.app.domain.model.VideoSummary
@@ -144,6 +146,7 @@ fun PlayerScreen(
     onCollapse: () -> Unit,
     onEnterPip: () -> Unit,
     onOpenChannel: (channelUrl: String, channelName: String) -> Unit,
+    onOpenSettings: () -> Unit,
     onRequestDownload: (VideoSummary, String) -> Unit
 ) {
     val palette = LocalAmbientPalette.current
@@ -717,12 +720,42 @@ fun PlayerScreen(
                             val shareIntent = Intent(Intent.ACTION_SEND).apply {
                                 type = "text/plain"
                                 putExtra(Intent.EXTRA_SUBJECT, item.title)
-                                putExtra(Intent.EXTRA_TEXT, "${item.title}\n${item.url}")
+                                putExtra(Intent.EXTRA_TEXT, "${item.title}\n${UrlSanitizer.stripTrackingParams(item.url)}")
                             }
                             context.startActivity(Intent.createChooser(shareIntent, "Share via"))
                         }
                     }
                 )
+            }
+
+            state.qualityDowngradeMessage?.let { msg ->
+                Spacer(modifier = Modifier.height(8.dp))
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            PlaybackCoordinator.dismissQualityDowngradeNotice()
+                            onCollapse()
+                            onOpenSettings()
+                        },
+                    shape = RoundedCornerShape(14.dp),
+                    color = palette.elevatedSurface.copy(alpha = 0.90f),
+                    border = BorderStroke(1.dp, palette.primaryAccent.copy(alpha = 0.6f))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(msg, modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = palette.primaryText)
+                        IconButton(
+                            onClick = { PlaybackCoordinator.dismissQualityDowngradeNotice() },
+                            modifier = Modifier.size(24.dp)
+                        ) {
+                            Icon(Icons.Default.Close, contentDescription = "Dismiss", tint = palette.secondaryText, modifier = Modifier.size(16.dp))
+                        }
+                    }
+                }
             }
 
             Spacer(modifier = Modifier.height(14.dp))

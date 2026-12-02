@@ -3,12 +3,17 @@ package com.privatetube.app.data.download
 object DownloadNaming {
     fun sanitizeFilename(rawTitle: String, extension: String): String {
         val clean = rawTitle
-            .replace(Regex("""[\\/:*?"<>|]"""), " ")
-            .replace(Regex("""\s+"""), " ")
+            .replace(Regex("[\\u0000-\\u001F\\u007F]"), " ")
+            .replace(Regex("[\\\\/:*?\"<>|]"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+            .trim('.')
             .trim()
             .take(64)
             .ifBlank { "PrivateTube_Media" }
-        val ext = extension.trimStart('.')
+        val ext = extension
+            .replace(Regex("[^A-Za-z0-9]"), "")
+            .ifBlank { "bin" }
         return "$clean.$ext"
     }
 

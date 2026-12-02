@@ -48,6 +48,10 @@ import kotlinx.coroutines.launch
 class PlaybackService : MediaSessionService(), PlaybackCoordinator.ServiceCallback {
 
     private var sleepTimerJob: Job? = null
+    private val stallTracker = StallDowngradeTracker()
+    private var hasStartedPlayingCurrentItem: Boolean = false
+    private var sessionMaxResolution: Int? = null
+    private var activeVideoHeight: Int = 0
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var preferences: PlaybackPreferences
     private lateinit var libraryStore: RoomLocalLibraryStore
@@ -72,7 +76,13 @@ class PlaybackService : MediaSessionService(), PlaybackCoordinator.ServiceCallba
         libraryStore = RoomLocalLibraryStore.getInstance(applicationContext)
 
         val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(15_000, 45_000, 1_000, 2_000)
+            .setBufferDurationsMs(
+                30_000, // minBufferMs
+                60_000, // maxBufferMs
+                2_500,  // bufferForPlaybackMs
+                5_000   // bufferForPlaybackAfterRebufferMs
+            )
+            .setPrioritizeTimeOverSizeThresholds(true)
             .build()
 
         val audioAttributes = AudioAttributes.Builder()
@@ -321,6 +331,8 @@ class PlaybackService : MediaSessionService(), PlaybackCoordinator.ServiceCallba
     }
 
     override fun setMaxResolution(height: Int) {
+        sessionMaxResolution = null
+        PlaybackCoordinator.updateState { it.copy(qualityDowngradeMessage = null) }
         serviceScope.launch { preferences.setMaxResolution(height) }
         val details = currentDetails
         val mode = queueManager.currentState().playbackMode
@@ -354,7 +366,7 @@ class PlaybackService : MediaSessionService(), PlaybackCoordinator.ServiceCallba
             val wasPlaying = exoPlayer.playWhenReady
             val resolved = StreamResolver.resolve(
                 details,
-                settings.maxResolution,
+                (sessionMaxResolution ?: settings.maxResolution),
                 mode,
                 kbps,
                 settings.dataSaverEnabled
@@ -420,6 +432,10 @@ class PlaybackService : MediaSessionService(), PlaybackCoordinator.ServiceCallba
         }
     }
 
+    override fun dismissQualityDowngradeNotice() {
+        PlaybackCoordinator.updateState { it.copy(qualityDowngradeMessage = null) }
+    }
+
     override fun retryCurrent() {
         val item = queueManager.currentState().currentItem ?: return
         val savedPos = exoPlayer.currentPosition.coerceAtLeast(0L)
@@ -427,6 +443,11 @@ class PlaybackService : MediaSessionService(), PlaybackCoordinator.ServiceCallba
     }
 
     private fun loadCurrentQueueItem(resumePositionMs: Long?, forceRefresh: Boolean) {
+        hasStartedPlayingCurrentItem = false
+        sessionMaxResolution = null
+        activeVideoHeight = 0
+        stallTracker.reset()
+        PlaybackCoordinator.updateState { it.copy(qualityDowngradeMessage = null) }
         val target = queueManager.currentState().currentItem ?: return
         loadJob?.cancel()
         loadJob = serviceScope.launch {
@@ -576,6 +597,7 @@ class PlaybackService : MediaSessionService(), PlaybackCoordinator.ServiceCallba
         val label: String
         val mediaSource = when (resolved) {
             is ResolvedStream.AdaptivePair -> {
+                activeVideoHeight = resolved.video.height
                 actualBitrate = resolved.audio.bitrateKbps
                 label = if (settings.dataSaverEnabled) "${resolved.video.height}p (Data Saver)" else "${resolved.video.height}p"
                 val videoItem = MediaItem.Builder().setUri(resolved.video.url).setMediaMetadata(metadata).build()
@@ -585,6 +607,7 @@ class PlaybackService : MediaSessionService(), PlaybackCoordinator.ServiceCallba
                 MergingMediaSource(true, videoSource, audioSource)
             }
             is ResolvedStream.Progressive -> {
+                activeVideoHeight = resolved.video.height
                 label = "${resolved.video.height}p"
                 val item = MediaItem.Builder().setUri(resolved.video.url).setMediaMetadata(metadata).build()
                 ProgressiveMediaSource.Factory(dataSourceFactory).createMediaSource(item)
@@ -669,6 +692,38 @@ class PlaybackService : MediaSessionService(), PlaybackCoordinator.ServiceCallba
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
+            if (playbackState == Player.STATE_READY) {
+                hasStartedPlayingCurrentItem = true
+            } else if (playbackState == Player.STATE_BUFFERING && hasStartedPlayingCurrentItem) {
+                val details = currentDetails
+                val mode = queueManager.currentState().playbackMode
+                if (!isPlayingLocalFile &&
+                    mode == PlaybackMode.VIDEO &&
+                    details != null &&
+                    details.streamType != MediaStreamType.LIVE &&
+                    stallTracker.recordMidPlaybackBuffering(System.currentTimeMillis())
+                ) {
+                    val currentCap = if (activeVideoHeight > 0) activeVideoHeight else (sessionMaxResolution ?: settings.maxResolution)
+                    val availableHeights = (details.videoOnlyStreams + details.progressiveStreams).map { it.height }
+                    val lowerHeight = StallDowngradeTracker.nextLowerResolution(currentCap, availableHeights)
+                    if (lowerHeight != null) {
+                        sessionMaxResolution = lowerHeight
+                        val savedPos = exoPlayer.currentPosition.coerceAtLeast(0L)
+                        val wasPlaying = exoPlayer.playWhenReady
+                        val resolved = StreamResolver.resolve(
+                            details,
+                            lowerHeight,
+                            mode,
+                            settings.targetAudioBitrateKbps,
+                            settings.dataSaverEnabled
+                        )
+                        applyResolvedStream(details, resolved, savedPos, wasPlaying)
+                        PlaybackCoordinator.updateState {
+                            it.copy(qualityDowngradeMessage = "Lowered quality to reduce buffering — tap to change in Settings.")
+                        }
+                    }
+                }
+            }
             if (playbackState == Player.STATE_ENDED) {
                 persistCurrentWatchPosition(0L)
                 if (PlaybackCoordinator.uiState.value.sleepTimerRemainingSec == -1) {

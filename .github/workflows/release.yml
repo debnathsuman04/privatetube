@@ -24,8 +24,11 @@ jobs:
       - name: Derive versionName and versionCode
         id: version
         shell: bash
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
         run: |
-          RAW_TAG="${{ inputs.tag || github.ref_name }}"
+          RAW_TAG="${INPUT_TAG:-$REF_NAME}"
           CLEAN="${RAW_TAG#v}"
           IFS='.' read -r MAJOR MINOR PATCH <<< "${CLEAN%%-*}"
           MAJOR="${MAJOR:-0}"
@@ -83,3 +86,7 @@ jobs:
           files: |
             PrivateTube-${{ steps.version.outputs.tag }}.apk
             PrivateTube-${{ steps.version.outputs.tag }}.apk.sha256
+
+      - name: Cleanup Release Keystore
+        if: always()
+        run: rm -f app/release.keystore

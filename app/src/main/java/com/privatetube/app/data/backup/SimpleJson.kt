@@ -14,6 +14,7 @@ internal sealed interface JsonVal {
 }
 
 internal object SimpleJson {
+    private const val MAX_DEPTH = 64
 
     fun parse(input: String): JsonVal {
         val parser = Parser(input)
@@ -81,6 +82,7 @@ internal object SimpleJson {
 
     private class Parser(private val s: String) {
         var pos = 0
+        private var depth = 0
 
         fun isEnd(): Boolean = pos >= s.length
 
@@ -89,6 +91,8 @@ internal object SimpleJson {
         }
 
         fun parseValue(): JsonVal {
+            if (++depth > MAX_DEPTH) throw IllegalArgumentException("JSON nesting exceeds maximum depth of $MAX_DEPTH")
+            try {
             skipWhitespace()
             if (isEnd()) throw IllegalArgumentException("Unexpected end of JSON")
             return when (val ch = s[pos]) {
@@ -99,6 +103,9 @@ internal object SimpleJson {
                 'n' -> parseNull()
                 '-', in '0'..'9' -> parseNumber()
                 else -> throw IllegalArgumentException("Unexpected character '$ch' at index $pos")
+            }
+            } finally {
+                depth--
             }
         }
 

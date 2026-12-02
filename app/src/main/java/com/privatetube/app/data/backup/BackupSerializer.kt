@@ -35,6 +35,11 @@ sealed interface ParsedBackup<out T> {
 object BackupSerializer {
     private const val YOUTUBE_SERVICE_ID = 0
 
+    private fun sanitizeHttpsUrl(raw: String?): String? {
+        val trimmed = raw?.trim().orEmpty()
+        return if (trimmed.startsWith("https://", ignoreCase = true)) trimmed else null
+    }
+
     fun exportNewPipeSubscriptions(
         subscriptions: List<SubscriptionEntity>,
         appVersion: String = "0.4.0",

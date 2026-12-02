@@ -186,6 +186,7 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         )
         requestNotificationPermissionIfNeeded()
+        cleanupOrphanedDownloadTempDirs()
 
         setContent {
             val playerState by PlaybackCoordinator.uiState.collectAsState()
@@ -296,6 +297,17 @@ class MainActivity : ComponentActivity() {
     private fun enterVideoPip() {
         if (PlaybackCoordinator.uiState.value.playbackMode != PlaybackMode.VIDEO) return
         buildPipParams()?.let { runCatching { enterPictureInPictureMode(it) } }
+    }
+
+    private fun cleanupOrphanedDownloadTempDirs() {
+        runCatching {
+            val cutoff = System.currentTimeMillis() - (2L * 60L * 60L * 1000L)
+            cacheDir.listFiles()?.forEach { file ->
+                if (file.isDirectory && file.name.startsWith("dl_") && file.lastModified() < cutoff) {
+                    file.deleteRecursively()
+                }
+            }
+        }
     }
 
     private fun requestNotificationPermissionIfNeeded() {
@@ -766,6 +778,10 @@ private fun PrivateTubeRoot(
                     onOpenChannel = { chUrl, chName ->
                         if (isFullscreenVideo) onSetFullscreenVideo(false)
                         activeChannel = chUrl to chName
+                    },
+                    onOpenSettings = {
+                        if (isFullscreenVideo) onSetFullscreenVideo(false)
+                        activeTab = MainTab.PROFILE
                     },
                     onRequestDownload = ::triggerDownload
                 )

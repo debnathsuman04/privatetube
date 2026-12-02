@@ -27,6 +27,7 @@ data class PlayerUiState(
     val durationMs: Long = 0L,
     val activeResolutionLabel: String = "",
     val equalizerState: EqualizerState = EqualizerState(),
+    val qualityDowngradeMessage: String? = null,
     val errorMessage: String? = null,
     val errorDetail: String? = null,
     val isRetryExhausted: Boolean = false
@@ -73,6 +74,7 @@ object PlaybackCoordinator {
         fun setEqualizerEnabled(enabled: Boolean)
         fun selectEqualizerPreset(presetIndex: Int)
         fun setEqualizerBandLevel(bandIndex: Int, levelMb: Int)
+        fun dismissQualityDowngradeNotice()
         fun retryCurrent()
     }
 
@@ -99,5 +101,7 @@ object PlaybackCoordinator {
     fun setEqualizerEnabled(enabled: Boolean) = serviceCallback?.setEqualizerEnabled(enabled)
     fun selectEqualizerPreset(presetIndex: Int) = serviceCallback?.selectEqualizerPreset(presetIndex)
     fun setEqualizerBandLevel(bandIndex: Int, levelMb: Int) = serviceCallback?.setEqualizerBandLevel(bandIndex, levelMb)
+    fun dismissQualityDowngradeNotice()
+        fun dismissQualityDowngradeNotice() = serviceCallback?.dismissQualityDowngradeNotice()
     fun retryCurrent() = serviceCallback?.retryCurrent()
 }

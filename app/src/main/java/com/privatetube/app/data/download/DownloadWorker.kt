@@ -152,6 +152,11 @@ class DownloadWorker(
                 "PrivateTube"
             ).apply { mkdirs() }
             val dest = File(dir, displayName)
+            val canonicalDir = dir.canonicalPath
+            val canonicalDest = dest.canonicalPath
+            if (!canonicalDest.startsWith("$canonicalDir${File.separator}")) {
+                throw SecurityException("Invalid download destination path")
+            }
             FileInputStream(sourceFile).use { input ->
                 FileOutputStream(dest).use { output -> input.copyTo(output) }
             }
