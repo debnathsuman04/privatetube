@@ -122,7 +122,7 @@ fun PlayerScreen(
     val store = remember { RoomLocalLibraryStore.getInstance(context) }
     val prefs = remember { PlaybackPreferences(context) }
     val settings by prefs.settingsFlow.collectAsState(initial = AppSettingsState())
-    val lyricsRepo = remember { LyricsRepository() }
+
 
     val playlists by store.observePlaylists().collectAsState(initial = emptyList())
     val subscriptions by store.observeSubscriptions().collectAsState(initial = emptyList())
@@ -144,14 +144,13 @@ fun PlayerScreen(
     LaunchedEffect(showLyrics, activeItem?.url, settings.showSyncedLyrics) {
         if (!showLyrics || activeItem == null) return@LaunchedEffect
         if (!settings.showSyncedLyrics) {
-            lyricsState = LyricsState.Unavailable("Live lyrics are turned off in Settings.")
+            lyricsState = LyricsState.Idle
             return@LaunchedEffect
         }
         lyricsState = LyricsState.Loading
-        lyricsState = lyricsRepo.fetchLyrics(
-            title = activeItem.title,
-            artist = activeItem.uploaderName,
-            durationSeconds = activeItem.durationSeconds
+        lyricsState = LyricsRepository.shared.fetchLyrics(
+            rawTitle = activeItem.title,
+            channelName = activeItem.uploaderName
         )
     }
 
@@ -272,7 +271,7 @@ fun PlayerScreen(
                 FrostedCircleButton(
                     icon = Icons.Default.Equalizer,
                     contentDescription = "Equalizer",
-                    active = state.equalizerState.enabled,
+                    active = state.equalizerState.isEnabled,
                     onClick = { showEqualizer = true }
                 )
                 Box {
@@ -475,9 +474,6 @@ fun PlayerScreen(
     if (showEqualizer) {
         EqualizerDialog(
             state = state.equalizerState,
-            onToggleEnabled = { PlaybackCoordinator.setEqualizerEnabled(it) },
-            onSelectPreset = { PlaybackCoordinator.selectEqualizerPreset(it) },
-            onBandChange = { band, level -> PlaybackCoordinator.setEqualizerBandLevel(band, level) },
             onDismiss = { showEqualizer = false }
         )
     }
@@ -530,12 +526,11 @@ fun PlayerScreen(
                             onClick = {
                                 scope.launch {
                                     if (isSubscribed) store.removeSubscription(chUrl)
-                                    else store.addSubscription(
+                                    else store.upsertSubscription(
                                         SubscriptionEntity(
                                             channelUrl = chUrl,
-                                            name = activeItem.uploaderName,
-                                            avatarUrl = state.currentDetails?.uploaderAvatarUrl,
-                                            subscribedAtMs = System.currentTimeMillis()
+                                            name = activeItem.uploaderName.ifBlank { "Channel" },
+                                            avatarUrl = state.currentDetails?.uploaderAvatarUrl
                                         )
                                     )
                                 }
@@ -554,15 +549,15 @@ fun PlayerScreen(
                                 modifier = Modifier.fillMaxWidth().clickable {
                                     scope.launch {
                                         store.addVideoToPlaylist(
+                                            pl.id,
                                             PlaylistItemEntity(
                                                 playlistId = pl.id,
                                                 videoUrl = activeItem.url,
+                                                positionIndex = 0,
                                                 title = activeItem.title,
                                                 uploaderName = activeItem.uploaderName,
                                                 thumbnailUrl = activeItem.thumbnailUrl,
-                                                durationSeconds = activeItem.durationSeconds,
-                                                position = 0,
-                                                addedAtMs = System.currentTimeMillis()
+                                                durationSeconds = activeItem.durationSeconds
                                             )
                                         )
                                     }

@@ -66,9 +66,9 @@ data class DynamicAmbientPalette(
                 SessionTimeMood.EVENING -> 0.062f
                 SessionTimeMood.NIGHT -> 0.048f
             }
-            val bg = hslToColor(0f, 0f, baseBgL)
-            val surface = hslToColor(0f, 0f, baseBgL + 0.038f)
-            val card = hslToColor(0f, 0f, baseBgL + 0.055f)
+            val bg = ArtworkColorExtractor.hslToColor(0f, 0f, baseBgL)
+            val surface = ArtworkColorExtractor.hslToColor(0f, 0f, baseBgL + 0.038f)
+            val card = ArtworkColorExtractor.hslToColor(0f, 0f, baseBgL + 0.055f)
             return DynamicAmbientPalette(
                 primaryAccent = Color(0xFFD0D4DA),
                 secondaryAccent = Color(0xFF9EA4AE),
@@ -83,8 +83,8 @@ data class DynamicAmbientPalette(
                 controlHighlight = Color(0x38F5F5F5),
                 navSelectionBackground = Color(0xFFF5F5F5),
                 navSelectionIcon = Color(0xFF0F0F0F),
-                atmosphereTop = hslToColor(0f, 0f, baseBgL + 0.09f),
-                atmosphereMid = hslToColor(0f, 0f, baseBgL + 0.04f)
+                atmosphereTop = ArtworkColorExtractor.hslToColor(0f, 0f, baseBgL + 0.09f),
+                atmosphereMid = ArtworkColorExtractor.hslToColor(0f, 0f, baseBgL + 0.04f)
             )
         }
     }

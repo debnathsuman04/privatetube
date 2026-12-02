@@ -96,7 +96,13 @@ fun LibraryScreen(
     val scope = rememberCoroutineScope()
     val store = remember { RoomLocalLibraryStore.getInstance(context) }
     val prefs = remember { PlaybackPreferences(context) }
-    val restoreManager = remember { BackupRestoreManager(store, prefs) }
+    val restoreManager = remember {
+        BackupRestoreManager(store) { s ->
+            prefs.setPlaybackMode(s.playbackMode)
+            prefs.setMaxResolution(s.maxResolution)
+            prefs.setPlaybackSpeed(s.playbackSpeed)
+        }
+    }
 
     val history by store.observeHistory().collectAsState(initial = emptyList())
     val subscriptions by store.observeSubscriptions().collectAsState(initial = emptyList())
@@ -120,18 +126,11 @@ fun LibraryScreen(
     ) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
-            runCatching {
-                val subs = store.getSubscriptionsOnce()
-                val json = BackupSerializer.exportNewPipeSubscriptions(subs)
-                SafBackupHelper.writeUtf8(context.contentResolver, uri, json)
-                subs.size
-            }.onSuccess { count ->
-                isErrorStatus = false
-                statusMessage = "Exported $count subscriptions (NewPipe format)."
-            }.onFailure { err ->
-                isErrorStatus = true
-                statusMessage = "Export failed: ${err.message ?: "Unable to write file."}"
-            }
+            val subs = store.getSubscriptionsOnce()
+            val json = BackupSerializer.exportNewPipeSubscriptions(subs, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE)
+            val ok = SafBackupHelper.writeUtf8(context, uri, json)
+            isErrorStatus = !ok
+            statusMessage = if (ok) "Exported ${subs.size} subscriptions (NewPipe format)." else "Failed to write export file."
         }
     }
 
@@ -140,19 +139,19 @@ fun LibraryScreen(
     ) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
-            val raw = SafBackupHelper.readUtf8(context.contentResolver, uri)
+            val raw = SafBackupHelper.readUtf8(context, uri)
             if (raw == null) {
                 isErrorStatus = true
                 statusMessage = "Could not read selected file."
                 return@launch
             }
-            when (val res = restoreManager.importNewPipeSubscriptions(raw)) {
-                is RestoreResult.SubscriptionsImported -> {
+            when (val res = restoreManager.restoreNewPipeSubscriptions(raw)) {
+                is RestoreResult.NewPipeSuccess -> {
                     isErrorStatus = false
                     statusMessage = "Imported ${res.importedCount} subscriptions" +
                         if (res.skippedNonYouTubeCount > 0) " (${res.skippedNonYouTubeCount} non-YouTube skipped)." else "."
                 }
-                is RestoreResult.Failed -> {
+                is RestoreResult.Invalid -> {
                     isErrorStatus = true
                     statusMessage = res.reason
                 }
@@ -166,26 +165,20 @@ fun LibraryScreen(
     ) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
-            runCatching {
-                val s = prefs.settingsFlow.first()
-                val data = FullBackupData(
-                    schemaVersion = 1,
-                    appVersion = BuildConfig.VERSION_NAME,
-                    exportedAtMs = System.currentTimeMillis(),
-                    subscriptions = store.getSubscriptionsOnce(),
-                    history = store.getHistoryOnce(),
-                    playlists = store.getPlaylistsWithItemsOnce(),
-                    settings = BackupSettings(s.playbackMode.name, s.maxResolution, s.playbackSpeed)
-                )
-                val json = BackupSerializer.exportFullBackup(data)
-                SafBackupHelper.writeUtf8(context.contentResolver, uri, json)
-            }.onSuccess {
-                isErrorStatus = false
-                statusMessage = "Full PrivateTube backup saved."
-            }.onFailure { err ->
-                isErrorStatus = true
-                statusMessage = "Full backup export failed: ${err.message ?: "Unable to write file."}"
-            }
+            val data = FullBackupData(
+                settings = BackupSettings(
+                    playbackMode = prefs.playbackModeFlow.first(),
+                    maxResolution = prefs.maxResolutionFlow.first(),
+                    playbackSpeed = prefs.playbackSpeedFlow.first()
+                ),
+                subscriptions = store.getSubscriptionsOnce(),
+                history = store.getHistoryOnce(),
+                playlists = store.getPlaylistsWithItemsOnce()
+            )
+            val json = BackupSerializer.exportFullBackup(data)
+            val ok = SafBackupHelper.writeUtf8(context, uri, json)
+            isErrorStatus = !ok
+            statusMessage = if (ok) "Full PrivateTube backup saved." else "Failed to write full backup."
         }
     }
 
@@ -194,7 +187,7 @@ fun LibraryScreen(
     ) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
-            val raw = SafBackupHelper.readUtf8(context.contentResolver, uri)
+            val raw = SafBackupHelper.readUtf8(context, uri)
             if (raw == null) {
                 isErrorStatus = true
                 statusMessage = "Could not read selected backup file."
@@ -227,17 +220,9 @@ fun LibraryScreen(
                         val toRestore = backup
                         pendingFullRestore = null
                         scope.launch {
-                            when (val res = restoreManager.applyValidatedFullBackup(toRestore)) {
-                                is RestoreResult.FullLibraryRestored -> {
-                                    isErrorStatus = false
-                                    statusMessage = "Restored ${res.subscriptionsCount} subscriptions, ${res.historyCount} history items, and ${res.playlistsCount} playlists."
-                                }
-                                is RestoreResult.Failed -> {
-                                    isErrorStatus = true
-                                    statusMessage = res.reason
-                                }
-                                else -> Unit
-                            }
+                            val res = restoreManager.restoreValidatedFullBackup(toRestore)
+                            isErrorStatus = false
+                            statusMessage = "Restored ${res.subscriptionsCount} subscriptions, ${res.historyCount} history items, and ${res.playlistsCount} playlists."
                         }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = palette.primaryAccent, contentColor = palette.background)

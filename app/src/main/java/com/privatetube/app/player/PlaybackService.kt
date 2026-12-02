@@ -311,12 +311,12 @@ class PlaybackService : MediaSessionService(), PlaybackCoordinator.ServiceCallba
 
     override fun toggleShuffle() {
         queueManager.toggleShuffle()
-        syncQueueToUi()
+        syncCoordinatorState()
     }
 
     override fun cycleRepeatMode() {
         queueManager.cycleRepeatMode()
-        syncQueueToUi()
+        syncCoordinatorState()
     }
 
     override fun setMaxResolution(height: Int) {

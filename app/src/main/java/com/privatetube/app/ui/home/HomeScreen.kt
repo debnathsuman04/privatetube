@@ -163,12 +163,11 @@ fun HomeScreen(
             }
             isLoadingFeed = true
             feedMessage = null
-            val aggregator = FeedAggregator()
             val urls = subscriptions.map { it.channelUrl }
-            val result = aggregator.fetchFeed(urls, filterShorts = true)
-            subscriptionFeed = result.items
-            if (result.items.isEmpty() && result.failedChannels > 0) {
-                feedMessage = "Could not load channel feeds right now. Tap Refresh to retry."
+            val items = FeedAggregator.shared.loadSubscriptionsFeed(urls, settings.hideShorts, force)
+            subscriptionFeed = items
+            if (items.isEmpty()) {
+                feedMessage = "No recent uploads found from your subscribed channels."
             }
             isLoadingFeed = false
         }
@@ -433,8 +432,8 @@ fun HomeScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 20.dp)
-                                    .clickable(enabled = dl.status == "COMPLETED" && dl.outputUri != null) {
-                                        dl.outputUri?.let { uri ->
+                                    .clickable(enabled = dl.status == "COMPLETED" && dl.fileUri != null) {
+                                        dl.fileUri?.let { uri ->
                                             onPlayOffline(uri, dl.title, dl.uploaderName, dl.thumbnailUrl, dl.mediaType == "AUDIO")
                                         }
                                     },
