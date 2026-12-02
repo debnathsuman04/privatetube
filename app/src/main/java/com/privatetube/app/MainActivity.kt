@@ -33,6 +33,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -82,6 +83,7 @@ import com.privatetube.app.player.PlaybackCoordinator
 import com.privatetube.app.player.PlaybackMode
 import com.privatetube.app.player.PlaybackService
 import com.privatetube.app.ui.about.AboutScreen
+import com.privatetube.app.ui.library.LibraryScreen
 import com.privatetube.app.ui.player.PlayerScreen
 import com.privatetube.app.ui.theme.AmoledBlack
 import com.privatetube.app.ui.theme.ErrorRed
@@ -166,7 +168,6 @@ class MainActivity : ComponentActivity() {
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
         val state = PlaybackCoordinator.uiState.value
-        // Only enter PiP in VIDEO mode; AUDIO mode falls through to normal background audio
         if (state.isPlaying && state.playbackMode == PlaybackMode.VIDEO) {
             enterVideoPip()
         }
@@ -231,6 +232,7 @@ private fun PrivateTubeRoot(
     val scope = rememberCoroutineScope()
 
     var showAbout by remember { mutableStateOf(false) }
+    var showLibrary by remember { mutableStateOf(false) }
     var isPlayerExpanded by remember { mutableStateOf(false) }
 
     var query by remember { mutableStateOf("") }
@@ -253,9 +255,7 @@ private fun PrivateTubeRoot(
     }
 
     Surface(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(AmoledBlack),
+        modifier = Modifier.fillMaxSize().background(AmoledBlack),
         color = AmoledBlack
     ) {
         Box(
@@ -276,6 +276,16 @@ private fun PrivateTubeRoot(
                 showAbout -> {
                     AboutScreen(onBack = { showAbout = false })
                 }
+                showLibrary -> {
+                    LibraryScreen(
+                        onBack = { showLibrary = false },
+                        onPlayVideo = { summary ->
+                            PlaybackCoordinator.playVideo(summary)
+                            showLibrary = false
+                            isPlayerExpanded = true
+                        }
+                    )
+                }
                 else -> {
                     Column(
                         modifier = Modifier
@@ -288,17 +298,14 @@ private fun PrivateTubeRoot(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = "PrivateTube",
-                                style = MaterialTheme.typography.headlineSmall,
-                                fontWeight = FontWeight.Bold
-                            )
-                            IconButton(onClick = { showAbout = true }) {
-                                Icon(
-                                    imageVector = Icons.Default.Info,
-                                    contentDescription = "About PrivateTube",
-                                    tint = WarmAmber
-                                )
+                            Text("PrivateTube", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                            Row {
+                                IconButton(onClick = { showLibrary = true }) {
+                                    Icon(Icons.Default.Bookmarks, contentDescription = "Library", tint = WarmAmber)
+                                }
+                                IconButton(onClick = { showAbout = true }) {
+                                    Icon(Icons.Default.Info, contentDescription = "About PrivateTube", tint = WarmAmber)
+                                }
                             }
                         }
 
@@ -329,10 +336,7 @@ private fun PrivateTubeRoot(
                             Button(
                                 onClick = { runSearch() },
                                 shape = RoundedCornerShape(24.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = WarmAmber,
-                                    contentColor = OnWarmAmber
-                                ),
+                                colors = ButtonDefaults.buttonColors(containerColor = WarmAmber, contentColor = OnWarmAmber),
                                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
                             ) {
                                 Text("Go", fontWeight = FontWeight.Bold)
@@ -356,10 +360,7 @@ private fun PrivateTubeRoot(
                             }
                         }
 
-                        LazyColumn(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
+                        LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             items(results) { item ->
                                 if (item is SearchResultItem.Video) {
                                     Card(
@@ -382,26 +383,12 @@ private fun PrivateTubeRoot(
                                                 model = item.summary.thumbnailUrl,
                                                 contentDescription = item.summary.title,
                                                 contentScale = ContentScale.Crop,
-                                                modifier = Modifier
-                                                    .size(width = 112.dp, height = 64.dp)
-                                                    .clip(RoundedCornerShape(10.dp))
+                                                modifier = Modifier.size(width = 112.dp, height = 64.dp).clip(RoundedCornerShape(10.dp))
                                             )
                                             Column(modifier = Modifier.weight(1f)) {
-                                                Text(
-                                                    text = item.summary.title,
-                                                    style = MaterialTheme.typography.bodyMedium,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    maxLines = 2,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
+                                                Text(item.summary.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                                 Spacer(modifier = Modifier.height(4.dp))
-                                                Text(
-                                                    text = "${item.summary.uploaderName} • ${formatDuration(item.summary.durationSeconds, item.summary.isLive)}",
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = TextSecondary,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
+                                                Text("${item.summary.uploaderName} • ${formatDuration(item.summary.durationSeconds, item.summary.isLive)}", style = MaterialTheme.typography.bodySmall, color = TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                             }
                                             Button(
                                                 onClick = { PlaybackCoordinator.addToQueue(item.summary) },
@@ -418,12 +405,9 @@ private fun PrivateTubeRoot(
                             }
                         }
 
-                        // Persistent Mini-Player
                         playerState.currentItem?.let { active ->
                             Card(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { isPlayerExpanded = true },
+                                modifier = Modifier.fillMaxWidth().clickable { isPlayerExpanded = true },
                                 shape = RoundedCornerShape(18.dp),
                                 colors = CardDefaults.cardColors(containerColor = GlassSurface),
                                 border = BorderStroke(1.dp, WarmAmber)
@@ -438,27 +422,16 @@ private fun PrivateTubeRoot(
                                             model = active.thumbnailUrl,
                                             contentDescription = active.title,
                                             contentScale = ContentScale.Crop,
-                                            modifier = Modifier
-                                                .size(44.dp)
-                                                .clip(RoundedCornerShape(10.dp))
+                                            modifier = Modifier.size(44.dp).clip(RoundedCornerShape(10.dp))
                                         )
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(active.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                                            Text(
-                                                text = "${active.uploaderName} • ${if (playerState.playbackMode == PlaybackMode.AUDIO) "Audio" else "Video"}",
-                                                maxLines = 1,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = TextSecondary
-                                            )
+                                            Text("${active.uploaderName} • ${if (playerState.playbackMode == PlaybackMode.AUDIO) "Audio" else "Video"}", maxLines = 1, style = MaterialTheme.typography.labelSmall, color = TextSecondary)
                                         }
                                         IconButton(onClick = {
                                             if (player?.isPlaying == true) player.pause() else player?.play()
                                         }) {
-                                            Icon(
-                                                imageVector = if (playerState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                                contentDescription = "Play or Pause",
-                                                tint = WarmAmber
-                                            )
+                                            Icon(imageVector = if (playerState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, contentDescription = "Play or Pause", tint = WarmAmber)
                                         }
                                         if (playerState.hasNext) {
                                             IconButton(onClick = { PlaybackCoordinator.skipNext() }) {

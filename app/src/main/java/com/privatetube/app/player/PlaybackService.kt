@@ -27,6 +27,8 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.privatetube.app.MainActivity
 import com.privatetube.app.data.extractor.YouTubeRepository
+import com.privatetube.app.data.local.RoomLocalLibraryStore
+import com.privatetube.app.data.local.entity.HistoryEntity
 import com.privatetube.app.data.preferences.PlaybackPreferences
 import com.privatetube.app.domain.model.ExtractorResult
 import com.privatetube.app.domain.model.MediaStreamType
@@ -47,6 +49,7 @@ class PlaybackService : MediaSessionService(), PlaybackCoordinator.ServiceCallba
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var preferences: PlaybackPreferences
+    private lateinit var libraryStore: RoomLocalLibraryStore
     private lateinit var exoPlayer: ExoPlayer
     private var mediaSession: MediaSession? = null
 
@@ -57,11 +60,13 @@ class PlaybackService : MediaSessionService(), PlaybackCoordinator.ServiceCallba
     private var maxResolution: Int = 1080
     private var playbackSpeed: Float = 1.0f
     private var loadJob: Job? = null
+    private var lastHistoryWriteMs: Long = 0L
 
     override fun onCreate() {
         super.onCreate()
         createNotificationChannel()
         preferences = PlaybackPreferences(applicationContext)
+        libraryStore = RoomLocalLibraryStore.getInstance(applicationContext)
 
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(15_000, 45_000, 1_000, 2_000)
@@ -108,12 +113,14 @@ class PlaybackService : MediaSessionService(), PlaybackCoordinator.ServiceCallba
         serviceScope.launch {
             while (isActive) {
                 if (exoPlayer.isPlaying) {
+                    val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
+                    val dur = exoPlayer.duration.coerceAtLeast(0L)
                     PlaybackCoordinator.updateState {
-                        it.copy(
-                            positionMs = exoPlayer.currentPosition.coerceAtLeast(0L),
-                            durationMs = exoPlayer.duration.coerceAtLeast(0L),
-                            isPlaying = true
-                        )
+                        it.copy(positionMs = pos, durationMs = dur, isPlaying = true)
+                    }
+                    val now = System.currentTimeMillis()
+                    if (now - lastHistoryWriteMs >= HISTORY_WRITE_THROTTLE_MS) {
+                        persistCurrentWatchPosition(pos)
                     }
                 }
                 delay(500L)
@@ -124,6 +131,7 @@ class PlaybackService : MediaSessionService(), PlaybackCoordinator.ServiceCallba
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
 
     override fun onDestroy() {
+        flushPositionSyncBestEffort()
         PlaybackCoordinator.serviceCallback = null
         loadJob?.cancel()
         mediaSession?.run {
@@ -136,9 +144,10 @@ class PlaybackService : MediaSessionService(), PlaybackCoordinator.ServiceCallba
     }
 
     override fun playVideo(summary: VideoSummary) {
+        flushCurrentWatchPosition()
         recoveryController.resetAttempts(summary.url)
         queueManager.playNow(summary)
-        loadCurrentQueueItem(resumePositionMs = 0L, forceRefresh = false)
+        loadCurrentQueueItem(resumePositionMs = null, forceRefresh = false)
     }
 
     override fun playNext(summary: VideoSummary) {
@@ -150,18 +159,19 @@ class PlaybackService : MediaSessionService(), PlaybackCoordinator.ServiceCallba
         val wasEmpty = queueManager.currentState().currentItem == null
         queueManager.addToQueue(summary)
         if (wasEmpty) {
-            loadCurrentQueueItem(resumePositionMs = 0L, forceRefresh = false)
+            loadCurrentQueueItem(resumePositionMs = null, forceRefresh = false)
         } else {
             syncCoordinatorState()
         }
     }
 
     override fun skipNext() {
+        flushCurrentWatchPosition()
         val prevIndex = queueManager.currentState().currentIndex
         val next = queueManager.skipNext()
         if (next.currentIndex != prevIndex) {
             next.currentItem?.let { recoveryController.resetAttempts(it.url) }
-            loadCurrentQueueItem(resumePositionMs = 0L, forceRefresh = false)
+            loadCurrentQueueItem(resumePositionMs = null, forceRefresh = false)
         }
     }
 
@@ -170,18 +180,20 @@ class PlaybackService : MediaSessionService(), PlaybackCoordinator.ServiceCallba
             exoPlayer.seekTo(0L)
             return
         }
+        flushCurrentWatchPosition()
         val prevIndex = queueManager.currentState().currentIndex
         val prev = queueManager.skipPrevious()
         if (prev.currentIndex != prevIndex) {
             prev.currentItem?.let { recoveryController.resetAttempts(it.url) }
-            loadCurrentQueueItem(resumePositionMs = 0L, forceRefresh = false)
+            loadCurrentQueueItem(resumePositionMs = null, forceRefresh = false)
         }
     }
 
     override fun selectQueueIndex(index: Int) {
+        flushCurrentWatchPosition()
         val updated = queueManager.selectIndex(index)
         updated.currentItem?.let { recoveryController.resetAttempts(it.url) }
-        loadCurrentQueueItem(resumePositionMs = 0L, forceRefresh = false)
+        loadCurrentQueueItem(resumePositionMs = null, forceRefresh = false)
     }
 
     override fun togglePlaybackMode() {
@@ -230,7 +242,7 @@ class PlaybackService : MediaSessionService(), PlaybackCoordinator.ServiceCallba
         runRecovery(item.url, savedPos, isAutoRetry = false)
     }
 
-    private fun loadCurrentQueueItem(resumePositionMs: Long, forceRefresh: Boolean) {
+    private fun loadCurrentQueueItem(resumePositionMs: Long?, forceRefresh: Boolean) {
         val target = queueManager.currentState().currentItem ?: return
         loadJob?.cancel()
         loadJob = serviceScope.launch {
@@ -246,12 +258,16 @@ class PlaybackService : MediaSessionService(), PlaybackCoordinator.ServiceCallba
                 )
             }
 
+            val startPos = resumePositionMs
+                ?: (libraryStore.getHistoryItem(target.url)?.lastPositionMs ?: 0L)
+
             when (val res = YouTubeRepository.shared.getVideoDetails(target.url, forceRefresh)) {
                 is ExtractorResult.Success -> {
                     currentDetails = res.data
+                    recordInitialHistory(res.data, startPos)
                     val mode = queueManager.currentState().playbackMode
                     val resolved = StreamResolver.resolve(res.data, maxResolution, mode)
-                    applyResolvedStream(res.data, resolved, resumePositionMs, autoPlay = true)
+                    applyResolvedStream(res.data, resolved, startPos, autoPlay = true)
                 }
                 is ExtractorResult.Error -> {
                     PlaybackCoordinator.updateState {
@@ -265,6 +281,52 @@ class PlaybackService : MediaSessionService(), PlaybackCoordinator.ServiceCallba
                     }
                 }
             }
+        }
+    }
+
+    private fun recordInitialHistory(details: VideoDetails, startPosMs: Long) {
+        val now = System.currentTimeMillis()
+        lastHistoryWriteMs = now
+        serviceScope.launch(Dispatchers.IO) {
+            libraryStore.recordHistory(
+                HistoryEntity(
+                    videoUrl = details.url,
+                    title = details.title,
+                    uploaderName = details.uploaderName,
+                    uploaderUrl = details.uploaderUrl,
+                    thumbnailUrl = details.thumbnailUrl,
+                    durationSeconds = details.durationSeconds,
+                    lastPositionMs = if (details.streamType == MediaStreamType.LIVE) 0L else startPosMs,
+                    watchedAtMs = now
+                )
+            )
+        }
+    }
+
+    private fun persistCurrentWatchPosition(positionMs: Long) {
+        val details = currentDetails ?: return
+        if (details.streamType == MediaStreamType.LIVE) return
+        val now = System.currentTimeMillis()
+        lastHistoryWriteMs = now
+        serviceScope.launch(Dispatchers.IO) {
+            libraryStore.updateWatchPosition(details.url, positionMs, now)
+        }
+    }
+
+    private fun flushCurrentWatchPosition() {
+        val details = currentDetails ?: return
+        if (details.streamType == MediaStreamType.LIVE) return
+        val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
+        persistCurrentWatchPosition(pos)
+    }
+
+    private fun flushPositionSyncBestEffort() {
+        val details = currentDetails ?: return
+        if (details.streamType == MediaStreamType.LIVE) return
+        val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
+        val now = System.currentTimeMillis()
+        CoroutineScope(Dispatchers.IO).launch {
+            runCatching { libraryStore.updateWatchPosition(details.url, pos, now) }
         }
     }
 
@@ -421,18 +483,25 @@ class PlaybackService : MediaSessionService(), PlaybackCoordinator.ServiceCallba
 
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
+            val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
             PlaybackCoordinator.updateState {
                 it.copy(
                     isPlaying = isPlaying,
-                    positionMs = exoPlayer.currentPosition.coerceAtLeast(0L),
+                    positionMs = pos,
                     durationMs = exoPlayer.duration.coerceAtLeast(0L)
                 )
+            }
+            if (!isPlaying) {
+                persistCurrentWatchPosition(pos)
             }
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
-            if (playbackState == Player.STATE_ENDED && queueManager.currentState().hasNext) {
-                skipNext()
+            if (playbackState == Player.STATE_ENDED) {
+                persistCurrentWatchPosition(0L)
+                if (queueManager.currentState().hasNext) {
+                    skipNext()
+                }
             }
         }
 
@@ -510,5 +579,6 @@ class PlaybackService : MediaSessionService(), PlaybackCoordinator.ServiceCallba
 
     companion object {
         const val CHANNEL_ID = "privatetube_playback"
+        private const val HISTORY_WRITE_THROTTLE_MS = 5_000L
     }
 }
