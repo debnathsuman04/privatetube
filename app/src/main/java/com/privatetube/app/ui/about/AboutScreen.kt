@@ -83,13 +83,12 @@ fun AboutScreen(onBack: () -> Unit) {
 
         AboutCard(title = "Privacy & Update Guarantees") {
             Text(
-                text = "• Zero Google Play Services, Firebase, ads, or analytics SDKs.
-" +
-                    "• No Google account sign-in required; all data stays locally on your device.
-" +
-                    "• android:allowBackup="false" prevents automatic cloud backup of local data.
-" +
-                    "• Manual updates only: PrivateTube never checks for or downloads updates in the background — it updates only when you install a new signed release APK.",
+                text = """
+                    • Zero Google Play Services, Firebase, ads, or analytics SDKs.
+                    • No Google account sign-in required; all data stays locally on your device.
+                    • android:allowBackup="false" prevents automatic cloud backup of local data.
+                    • Manual updates only: PrivateTube never checks for or downloads updates in the background — it updates only when you install a new signed release APK.
+                """.trimIndent(),
                 style = MaterialTheme.typography.bodyMedium,
                 color = TextSecondary
             )
@@ -97,13 +96,12 @@ fun AboutScreen(onBack: () -> Unit) {
 
         AboutCard(title = "Technical Architecture") {
             Text(
-                text = "• Language & UI: Kotlin + Jetpack Compose (Material 3 AMOLED #000000 + Warm Amber #F5A623).
-" +
-                    "• Extraction: Powered by NewPipeExtractor via a shared HTTP/2 OkHttp pool with in-memory stream caching.
-" +
-                    "• Playback: AndroidX Media3 (ExoPlayer) with range-chunked streaming, MergingMediaSource for 1080p+, persistent Video/Audio mode, dynamic-aspect PiP, and background MediaSessionService.
-" +
-                    "• Build Pipeline: Automated signed APK builds via GitHub Actions.",
+                text = """
+                    • Language & UI: Kotlin + Jetpack Compose (Material 3 AMOLED #000000 + Warm Amber #F5A623).
+                    • Extraction: Powered by NewPipeExtractor via a shared HTTP/2 OkHttp pool with in-memory stream caching.
+                    • Playback: AndroidX Media3 (ExoPlayer) with range-chunked streaming, MergingMediaSource for 1080p+, persistent Video/Audio mode, dynamic-aspect PiP, and background MediaSessionService.
+                    • Build Pipeline: Automated signed APK builds via GitHub Actions.
+                """.trimIndent(),
                 style = MaterialTheme.typography.bodyMedium,
                 color = TextSecondary
             )
@@ -111,10 +109,11 @@ fun AboutScreen(onBack: () -> Unit) {
 
         AboutCard(title = "License & Notices") {
             Text(
-                text = "Licensed under GNU GPL-3.0 (personal use; source must remain open under GPL-3.0 if redistributed).
+                text = """
+                    Licensed under GNU GPL-3.0 (personal use; source must remain open under GPL-3.0 if redistributed).
 
-" +
-                    "Open-source attributions: NewPipeExtractor (GPL-3.0), AndroidX / Jetpack Compose / Media3 / Room / DataStore (Apache-2.0), OkHttp (Apache-2.0), and Coil (Apache-2.0).",
+                    Open-source attributions: NewPipeExtractor (GPL-3.0), AndroidX / Jetpack Compose / Media3 / Room / DataStore (Apache-2.0), OkHttp (Apache-2.0), and Coil (Apache-2.0).
+                """.trimIndent(),
                 style = MaterialTheme.typography.bodySmall,
                 color = TextSecondary
             )
