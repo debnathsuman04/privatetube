@@ -22,6 +22,8 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
@@ -43,6 +45,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -100,7 +103,9 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 import androidx.core.content.ContextCompat
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
@@ -382,11 +387,11 @@ private fun PrivateTubeRoot(
                         onRequestDownload = ::triggerDownload
                     )
                 } else {
-                    Box(modifier = Modifier.fillMaxSize()) {
+                    Column(modifier = Modifier.fillMaxSize()) {
                         AnimatedContent(
                             targetState = activeTab,
                             transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(180)) },
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier.weight(1f).fillMaxWidth(),
                             label = "mainTabTransition"
                         ) { currentTab ->
                             when (currentTab) {
@@ -543,116 +548,102 @@ private fun PrivateTubeRoot(
                             }
                         }
 
-                        // Floating Bottom Stack: Related Strip + Glass Mini-Player + Floating Glass Navigation Pill
+                        // Non-overlapping Floating Bottom Dock: Interactive Swipe-Up Glass Mini-Player + Floating Glass Navigation Pill
                         Column(
                             modifier = Modifier
-                                .align(Alignment.BottomCenter)
                                 .fillMaxWidth()
+                                .background(palette.background)
                         ) {
-                        // Related Tracks Strip Underneath Collapsed Player
-                        val related = playerState.currentDetails?.relatedItems.orEmpty()
-                        if (playerState.currentItem != null && related.isNotEmpty() && !isPlayerExpanded) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .background(palette.background.copy(alpha = 0.96f))
-                                    .padding(top = 8.dp, bottom = 4.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Text("Similar & Related", modifier = Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.labelMedium, color = palette.secondaryText)
-                                LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    items(related.take(10), key = { it.url }) { rel ->
-                                        Surface(
-                                            modifier = Modifier.width(184.dp).clickable { PlaybackCoordinator.playVideo(rel) },
-                                            shape = RoundedCornerShape(12.dp),
-                                            color = palette.cardBackground,
-                                            border = BorderStroke(1.dp, palette.glassBorder)
+                            playerState.currentItem?.let { active ->
+                                var miniDragY by remember { mutableFloatStateOf(0f) }
+                                val animatedLiftY by animateFloatAsState(
+                                    targetValue = miniDragY.coerceIn(-90f, 0f),
+                                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                                    label = "miniPlayerLiftY"
+                                )
+                                val liftScale by animateFloatAsState(
+                                    targetValue = if (miniDragY < -10f) 1.03f else 1.0f,
+                                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                                    label = "miniPlayerScale"
+                                )
+
+                                Surface(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                                        .offset { IntOffset(0, animatedLiftY.roundToInt()) }
+                                        .scale(liftScale)
+                                        .shadow(14.dp, RoundedCornerShape(20.dp))
+                                        .pointerInput(Unit) {
+                                            detectVerticalDragGestures(
+                                                onDragStart = { miniDragY = 0f },
+                                                onDragCancel = { miniDragY = 0f },
+                                                onDragEnd = {
+                                                    if (miniDragY < -45f) isPlayerExpanded = true
+                                                    miniDragY = 0f
+                                                },
+                                                onVerticalDrag = { _, dragAmount ->
+                                                    miniDragY = (miniDragY + dragAmount).coerceIn(-120f, 0f)
+                                                    if (miniDragY <= -95f) {
+                                                        isPlayerExpanded = true
+                                                        miniDragY = 0f
+                                                    }
+                                                }
+                                            )
+                                        }
+                                        .pointerInput(playerState.hasNext, playerState.hasPrevious) {
+                                            var miniDragX = 0f
+                                            detectHorizontalDragGestures(
+                                                onDragStart = { miniDragX = 0f },
+                                                onDragEnd = {
+                                                    if (miniDragX < -80f && playerState.hasNext) {
+                                                        PlaybackCoordinator.skipNext()
+                                                    } else if (miniDragX > 80f) {
+                                                        PlaybackCoordinator.skipPrevious()
+                                                    }
+                                                    miniDragX = 0f
+                                                },
+                                                onHorizontalDrag = { _, dragAmount -> miniDragX += dragAmount }
+                                            )
+                                        }
+                                        .clickable { isPlayerExpanded = true },
+                                    shape = RoundedCornerShape(20.dp),
+                                    color = palette.elevatedSurface.copy(alpha = 0.94f),
+                                    border = BorderStroke(1.dp, palette.glassBorder)
+                                ) {
+                                    Column {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                                         ) {
-                                            Row(modifier = Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                AsyncImage(model = rel.thumbnailUrl, contentDescription = rel.title, contentScale = ContentScale.Crop, modifier = Modifier.size(38.dp).clip(RoundedCornerShape(8.dp)))
-                                                Column(modifier = Modifier.weight(1f)) {
-                                                    Text(rel.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium, color = palette.primaryText)
-                                                    Text(rel.uploaderName, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall, color = palette.secondaryText)
+                                            AsyncImage(model = active.thumbnailUrl, contentDescription = active.title, contentScale = ContentScale.Crop, modifier = Modifier.size(46.dp).clip(RoundedCornerShape(12.dp)))
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(active.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Serif), color = palette.primaryText)
+                                                Text(active.uploaderName, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall, color = palette.secondaryText)
+                                            }
+                                            IconButton(onClick = { if (player?.isPlaying == true) player.pause() else player?.play() }) {
+                                                Icon(if (playerState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, contentDescription = "Play/Pause", tint = palette.primaryText)
+                                            }
+                                            if (playerState.hasNext) {
+                                                IconButton(onClick = { PlaybackCoordinator.skipNext() }) {
+                                                    Icon(Icons.Default.SkipNext, contentDescription = "Next", tint = palette.secondaryText)
+                                                }
+                                            } else {
+                                                IconButton(onClick = { isPlayerExpanded = true }) {
+                                                    Icon(Icons.Default.KeyboardArrowUp, contentDescription = "Expand player", tint = palette.secondaryText)
                                                 }
                                             }
+                                        }
+                                        if (playerState.durationMs > 0L && !playerState.isLive) {
+                                            val progress = (playerState.positionMs.toFloat() / playerState.durationMs.toFloat()).coerceIn(0f, 1f)
+                                            LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().height(2.dp), color = palette.progressBar, trackColor = palette.glassBorder)
                                         }
                                     }
                                 }
                             }
-                        }
 
-                        // Collapsed Frosted Mini-Player (Tap or Swipe Up to Expand)
-                        playerState.currentItem?.let { active ->
-                            var miniDragY by remember { mutableFloatStateOf(0f) }
-                            Surface(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 6.dp)
-                                    .pointerInput(Unit) {
-                                        detectVerticalDragGestures(
-                                            onDragStart = { miniDragY = 0f },
-                                            onDragEnd = {
-                                                if (miniDragY < -60f) isPlayerExpanded = true
-                                                miniDragY = 0f
-                                            },
-                                            onVerticalDrag = { _, dragAmount ->
-                                                if (dragAmount < 0f) miniDragY += dragAmount
-                                            }
-                                        )
-                                    }
-                                    .pointerInput(playerState.hasNext, playerState.hasPrevious) {
-                                        var miniDragX = 0f
-                                        detectHorizontalDragGestures(
-                                            onDragStart = { miniDragX = 0f },
-                                            onDragEnd = {
-                                                if (miniDragX < -80f && playerState.hasNext) {
-                                                    PlaybackCoordinator.skipNext()
-                                                } else if (miniDragX > 80f && playerState.hasPrevious) {
-                                                    PlaybackCoordinator.skipPrevious()
-                                                }
-                                                miniDragX = 0f
-                                            },
-                                            onHorizontalDrag = { _, dragAmount -> miniDragX += dragAmount }
-                                        )
-                                    }
-                                    .clickable { isPlayerExpanded = true },
-                                shape = RoundedCornerShape(18.dp),
-                                color = palette.elevatedSurface.copy(alpha = 0.92f),
-                                border = BorderStroke(1.dp, palette.glassBorder)
-                            ) {
-                                Column {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                    ) {
-                                        AsyncImage(model = active.thumbnailUrl, contentDescription = active.title, contentScale = ContentScale.Crop, modifier = Modifier.size(46.dp).clip(RoundedCornerShape(12.dp)))
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(active.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Serif), color = palette.primaryText)
-                                            Text(active.uploaderName, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall, color = palette.secondaryText)
-                                        }
-                                        IconButton(onClick = { if (player?.isPlaying == true) player.pause() else player?.play() }) {
-                                            Icon(if (playerState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, contentDescription = "Play/Pause", tint = palette.primaryText)
-                                        }
-                                        if (playerState.hasNext) {
-                                            IconButton(onClick = { PlaybackCoordinator.skipNext() }) {
-                                                Icon(Icons.Default.SkipNext, contentDescription = "Next", tint = palette.secondaryText)
-                                            }
-                                        } else {
-                                            IconButton(onClick = { isPlayerExpanded = true }) {
-                                                Icon(Icons.Default.KeyboardArrowUp, contentDescription = "Expand player", tint = palette.secondaryText)
-                                            }
-                                        }
-                                    }
-                                    if (playerState.durationMs > 0L && !playerState.isLive) {
-                                        val progress = (playerState.positionMs.toFloat() / playerState.durationMs.toFloat()).coerceIn(0f, 1f)
-                                        LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().height(2.dp), color = palette.progressBar, trackColor = palette.glassBorder)
-                                    }
-                                }
-                            }
-                        }
-
-                        AmbientBottomBar(activeTab = activeTab, onSelect = { activeTab = it })
+                            AmbientBottomBar(activeTab = activeTab, onSelect = { activeTab = it })
                         }
                     }
                 }
@@ -660,8 +651,8 @@ private fun PrivateTubeRoot(
 
             AnimatedVisibility(
                 visible = isInPipMode || (isPlayerExpanded && playerState.currentItem != null),
-                enter = slideInVertically(initialOffsetY = { it / 2 }, animationSpec = tween(340, easing = FastOutSlowInEasing)) + fadeIn(tween(260)),
-                exit = slideOutVertically(targetOffsetY = { it / 2 }, animationSpec = tween(280, easing = FastOutSlowInEasing)) + fadeOut(tween(220))
+                enter = slideInVertically(initialOffsetY = { it }, animationSpec = tween(380, easing = FastOutSlowInEasing)) + scaleIn(initialScale = 0.94f, animationSpec = tween(380, easing = FastOutSlowInEasing)) + fadeIn(tween(260)),
+                exit = slideOutVertically(targetOffsetY = { it }, animationSpec = tween(320, easing = FastOutSlowInEasing)) + scaleOut(targetScale = 0.96f, animationSpec = tween(300)) + fadeOut(tween(220))
             ) {
                 PlayerScreen(
                     state = playerState,
