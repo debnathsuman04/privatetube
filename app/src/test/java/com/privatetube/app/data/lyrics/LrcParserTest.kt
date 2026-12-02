@@ -7,10 +7,12 @@ class LrcParserTest {
 
     @Test
     fun parsesTimestampsAndFindsActiveLine() {
-        val sample = "[00:04.50] First line
-[00:12.00] Second line
-[01:05.250] Third line
-invalid line"
+        val sample = """
+            [00:04.50] First line
+            [00:12.00] Second line
+            [01:05.250] Third line
+            invalid line
+        """.trimIndent()
         val lines = LrcParser.parse(sample)
 
         assertEquals(3, lines.size)
