@@ -1,0 +1,29 @@
+name: Check NewPipeExtractor Updates
+
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+jobs:
+  check-extractor:
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Check latest NewPipeExtractor release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          CURRENT=$(grep 'newpipeExtractor =' gradle/libs.versions.toml | cut -d'"' -f2)
+          LATEST=$(gh api repos/TeamNewPipe/NewPipeExtractor/releases/latest --jq '.tag_name')
+          echo "Current: $CURRENT | Latest: $LATEST"
+          if [ -n "$LATEST" ] && [ "$CURRENT" != "$LATEST" ]; then
+            EXISTING=$(gh issue list --state open --search "NewPipeExtractor $LATEST in:title" --json number --jq 'length')
+            if [ "$EXISTING" -eq 0 ]; then
+              gh issue create                 --title "Update NewPipeExtractor to $LATEST"                 --body "A new release of TeamNewPipe/NewPipeExtractor ($LATEST) is available. Current pinned version is $CURRENT."
+            fi
+          fi
