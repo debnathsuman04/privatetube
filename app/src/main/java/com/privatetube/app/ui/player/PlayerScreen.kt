@@ -4,23 +4,21 @@ import android.os.Build
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandVertically
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.foundation.layout.offset
-import androidx.compose.ui.unit.IntOffset
-import kotlin.math.roundToInt
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,18 +28,19 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.BookmarkAdd
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.ErrorOutline
@@ -58,6 +57,8 @@ import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -98,6 +99,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.Player
@@ -118,6 +120,7 @@ import com.privatetube.app.player.PlayerUiState
 import com.privatetube.app.player.RepeatMode
 import com.privatetube.app.ui.theme.LocalAmbientPalette
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 @OptIn(UnstableApi::class)
 @Composable
@@ -127,6 +130,7 @@ fun PlayerScreen(
     isInPipMode: Boolean,
     onCollapse: () -> Unit,
     onEnterPip: () -> Unit,
+    onOpenChannel: (channelUrl: String, channelName: String) -> Unit,
     onRequestDownload: (VideoSummary, String) -> Unit
 ) {
     val palette = LocalAmbientPalette.current
@@ -135,7 +139,6 @@ fun PlayerScreen(
     val store = remember { RoomLocalLibraryStore.getInstance(context) }
     val prefs = remember { PlaybackPreferences(context) }
     val settings by prefs.settingsFlow.collectAsState(initial = AppSettingsState())
-
 
     val playlists by store.observePlaylists().collectAsState(initial = emptyList())
     val subscriptions by store.observeSubscriptions().collectAsState(initial = emptyList())
@@ -146,13 +149,15 @@ fun PlayerScreen(
     var showQueueDialog by remember { mutableStateOf(false) }
     var showPlaylistPicker by remember { mutableStateOf(false) }
     var showDownloadMenu by remember { mutableStateOf(false) }
+    var showSpeedMenu by remember { mutableStateOf(false) }
+    var showQualityMenu by remember { mutableStateOf(false) }
     var showRelatedSheet by remember { mutableStateOf(false) }
     var totalDragY by remember { mutableFloatStateOf(0f) }
 
     val activeItem = state.currentItem
-    val isSubscribed = remember(subscriptions, activeItem?.uploaderUrl) {
-        val chUrl = activeItem?.uploaderUrl ?: state.currentDetails?.uploaderUrl
-        chUrl != null && subscriptions.any { it.channelUrl == chUrl }
+    val channelUrl = activeItem?.uploaderUrl ?: state.currentDetails?.uploaderUrl
+    val isSubscribed = remember(subscriptions, channelUrl) {
+        channelUrl != null && subscriptions.any { it.channelUrl == channelUrl }
     }
 
     LaunchedEffect(showLyrics, activeItem?.url, settings.showSyncedLyrics) {
@@ -198,7 +203,7 @@ fun PlayerScreen(
                 )
             }
     ) {
-        // Enlarged Gaussian-blurred current artwork backdrop with smooth crossfade
+        // Blurred current artwork backdrop with smooth crossfade
         AnimatedContent(
             targetState = activeItem?.thumbnailUrl,
             transitionSpec = { fadeIn() togetherWith fadeOut() },
@@ -210,16 +215,11 @@ fun PlayerScreen(
                 } else {
                     Modifier.fillMaxSize()
                 }
-                AsyncImage(
-                    model = thumbUrl,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = blurMod
-                )
+                AsyncImage(model = thumbUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = blurMod)
             }
         }
 
-        // Dynamic colour overlay derived from extracted palette
+        // Dynamic readability overlay
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -238,9 +238,10 @@ fun PlayerScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 24.dp, vertical = 14.dp),
+                .padding(horizontal = 20.dp, vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            // Top bar: Collapse + Title + PiP + Queue
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -268,30 +269,117 @@ fun PlayerScreen(
 
             Spacer(modifier = Modifier.height(6.dp))
 
-            // Frosted circular effect buttons
-            Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                FrostedCircleButton(
+            // Scrollable Quick-Control Frosted Pill Strip (Audio/Video, Lyrics, Speed, Bitrate/Quality, EQ, Download, Save)
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                QuickActionPill(
                     icon = if (state.playbackMode == PlaybackMode.AUDIO) Icons.Default.Videocam else Icons.Default.Headphones,
-                    contentDescription = "Toggle Audio/Video",
+                    label = if (state.playbackMode == PlaybackMode.AUDIO) "Video" else "Audio",
                     active = state.playbackMode == PlaybackMode.AUDIO,
                     onClick = { PlaybackCoordinator.togglePlaybackMode() }
                 )
-                FrostedCircleButton(
+                QuickActionPill(
                     icon = Icons.Default.Lyrics,
-                    contentDescription = "Live Lyrics",
+                    label = "Lyrics",
                     active = showLyrics,
                     onClick = { showLyrics = !showLyrics }
                 )
-                FrostedCircleButton(
+                // Playback Speed Selector
+                Box {
+                    QuickActionPill(
+                        icon = Icons.Default.Speed,
+                        label = "${formatSpeed(state.playbackSpeed)}x",
+                        active = state.playbackSpeed != 1.0f,
+                        onClick = { showSpeedMenu = true }
+                    )
+                    DropdownMenu(
+                        expanded = showSpeedMenu,
+                        onDismissRequest = { showSpeedMenu = false },
+                        containerColor = palette.elevatedSurface
+                    ) {
+                        listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f).forEach { spd ->
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        "${formatSpeed(spd)}x",
+                                        color = if (state.playbackSpeed == spd) palette.primaryAccent else palette.primaryText,
+                                        fontWeight = if (state.playbackSpeed == spd) FontWeight.Bold else FontWeight.Normal
+                                    )
+                                },
+                                onClick = {
+                                    showSpeedMenu = false
+                                    PlaybackCoordinator.setPlaybackSpeed(spd)
+                                }
+                            )
+                        }
+                    }
+                }
+                // Audio Bitrate (Audio mode) OR Video Resolution (Video mode)
+                Box {
+                    val qualityLabel = if (state.playbackMode == PlaybackMode.AUDIO) {
+                        "${state.targetAudioBitrateKbps}k"
+                    } else {
+                        "${state.maxResolution}p"
+                    }
+                    QuickActionPill(
+                        icon = Icons.Default.Tune,
+                        label = qualityLabel,
+                        active = false,
+                        onClick = { showQualityMenu = true }
+                    )
+                    DropdownMenu(
+                        expanded = showQualityMenu,
+                        onDismissRequest = { showQualityMenu = false },
+                        containerColor = palette.elevatedSurface
+                    ) {
+                        if (state.playbackMode == PlaybackMode.AUDIO) {
+                            listOf(64, 96, 128, 160, 192, 256, 320).forEach { kbps ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            "$kbps kbps",
+                                            color = if (state.targetAudioBitrateKbps == kbps) palette.primaryAccent else palette.primaryText,
+                                            fontWeight = if (state.targetAudioBitrateKbps == kbps) FontWeight.Bold else FontWeight.Normal
+                                        )
+                                    },
+                                    onClick = {
+                                        showQualityMenu = false
+                                        PlaybackCoordinator.setTargetAudioBitrate(kbps)
+                                    }
+                                )
+                            }
+                        } else {
+                            listOf(360, 480, 720, 1080, 1440, 2160).forEach { h ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            "${h}p",
+                                            color = if (state.maxResolution == h) palette.primaryAccent else palette.primaryText,
+                                            fontWeight = if (state.maxResolution == h) FontWeight.Bold else FontWeight.Normal
+                                        )
+                                    },
+                                    onClick = {
+                                        showQualityMenu = false
+                                        PlaybackCoordinator.setMaxResolution(h)
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+                QuickActionPill(
                     icon = Icons.Default.Equalizer,
-                    contentDescription = "Equalizer",
+                    label = "EQ",
                     active = state.equalizerState.isEnabled,
                     onClick = { showEqualizer = true }
                 )
                 Box {
-                    FrostedCircleButton(
+                    QuickActionPill(
                         icon = Icons.Default.Download,
-                        contentDescription = "Download",
+                        label = "Save",
                         active = false,
                         onClick = { showDownloadMenu = true }
                     )
@@ -316,16 +404,17 @@ fun PlayerScreen(
                         )
                     }
                 }
-                FrostedCircleButton(
-                    icon = if (isSubscribed) Icons.Default.Check else Icons.Default.BookmarkAdd,
-                    contentDescription = "Save or Subscribe",
-                    active = isSubscribed,
+                QuickActionPill(
+                    icon = Icons.Default.BookmarkAdd,
+                    label = "Playlist",
+                    active = false,
                     onClick = { showPlaylistPicker = true }
                 )
             }
 
-            Spacer(modifier = Modifier.height(22.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
+            // Centerpiece: Floating Artwork / Video / Animated Live Lyrics / Error Card
             Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                 when {
                     state.isRetryExhausted -> {
@@ -394,7 +483,7 @@ fun PlayerScreen(
                         ) { thumbUrl ->
                             Box(
                                 modifier = Modifier
-                                    .fillMaxWidth(0.84f)
+                                    .fillMaxWidth(0.82f)
                                     .aspectRatio(1f)
                                     .offset { IntOffset(animatedArtOffsetX.roundToInt(), 0) }
                                     .pointerInput(state.hasNext, state.hasPrevious) {
@@ -402,7 +491,7 @@ fun PlayerScreen(
                                             onDragEnd = {
                                                 if (artDragX < -90f && state.hasNext) {
                                                     PlaybackCoordinator.skipNext()
-                                                } else if (artDragX > 90f && state.hasPrevious) {
+                                                } else if (artDragX > 90f) {
                                                     PlaybackCoordinator.skipPrevious()
                                                 }
                                                 artDragX = 0f
@@ -427,15 +516,15 @@ fun PlayerScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
-            // Wide Frosted-Glass Control Pill matching active ambient colours + Swipe-Up / Tap Related Songs
+            // Wide Frosted-Glass Control Pill: Title, Channel + Subscribe Pill, Slider, Controls, & Swipe-Up Related Songs
             val relatedSongs = state.currentDetails?.relatedItems.orEmpty()
             var pillDragY by remember { mutableFloatStateOf(0f) }
             val glassPillGradient = Brush.verticalGradient(
                 listOf(
-                    palette.elevatedSurface.copy(alpha = 0.78f),
-                    palette.background.copy(alpha = 0.86f)
+                    palette.elevatedSurface.copy(alpha = 0.80f),
+                    palette.background.copy(alpha = 0.88f)
                 )
             )
 
@@ -449,7 +538,7 @@ fun PlayerScreen(
                         width = 1.dp,
                         brush = Brush.verticalGradient(
                             listOf(
-                                palette.primaryText.copy(alpha = 0.26f),
+                                palette.primaryText.copy(alpha = 0.28f),
                                 palette.glassBorder.copy(alpha = 0.14f)
                             )
                         ),
@@ -459,11 +548,8 @@ fun PlayerScreen(
                         detectVerticalDragGestures(
                             onDragStart = { pillDragY = 0f },
                             onDragEnd = {
-                                if (pillDragY < -55f) {
-                                    showRelatedSheet = true
-                                } else if (pillDragY > 55f && showRelatedSheet) {
-                                    showRelatedSheet = false
-                                }
+                                if (pillDragY < -55f) showRelatedSheet = true
+                                else if (pillDragY > 55f && showRelatedSheet) showRelatedSheet = false
                                 pillDragY = 0f
                             },
                             onVerticalDrag = { _, dragAmount -> pillDragY += dragAmount }
@@ -475,7 +561,6 @@ fun PlayerScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    // Track Title, Channel & Quality
                     Text(
                         text = activeItem?.title ?: "Nothing playing",
                         style = MaterialTheme.typography.titleLarge.copy(fontFamily = FontFamily.Serif),
@@ -484,29 +569,74 @@ fun PlayerScreen(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = activeItem?.uploaderName ?: "",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = palette.secondaryText,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    if (state.actualAudioBitrateKbps > 0 || state.activeResolutionLabel.isNotBlank()) {
-                        Spacer(modifier = Modifier.height(2.dp))
-                        val qualityText = if (state.playbackMode == PlaybackMode.AUDIO && state.actualAudioBitrateKbps > 0) {
-                            "Target: ${state.targetAudioBitrateKbps} kbps · Using: ${state.actualAudioBitrateKbps} kbps"
-                        } else {
-                            state.activeResolutionLabel
-                        }
-                        if (qualityText.isNotBlank()) {
-                            Text(qualityText, style = MaterialTheme.typography.labelSmall, color = palette.secondaryText.copy(alpha = 0.72f))
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    // Tappable Channel Name + Clear Dedicated Subscribe Button!
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = activeItem?.uploaderName ?: "",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = palette.secondaryText,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .clickable(enabled = channelUrl != null) {
+                                    if (channelUrl != null && activeItem != null) {
+                                        onCollapse()
+                                        onOpenChannel(channelUrl, activeItem.uploaderName)
+                                    }
+                                }
+                        )
+                        if (channelUrl != null && activeItem != null) {
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Surface(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .clickable {
+                                        scope.launch {
+                                            if (isSubscribed) store.removeSubscription(channelUrl)
+                                            else store.upsertSubscription(
+                                                SubscriptionEntity(
+                                                    channelUrl = channelUrl,
+                                                    name = activeItem.uploaderName.ifBlank { "Channel" },
+                                                    avatarUrl = state.currentDetails?.uploaderAvatarUrl
+                                                )
+                                            )
+                                        }
+                                    },
+                                shape = RoundedCornerShape(50),
+                                color = if (isSubscribed) palette.cardBackground else palette.primaryAccent,
+                                border = BorderStroke(1.dp, palette.primaryAccent)
+                            ) {
+                                Text(
+                                    text = if (isSubscribed) "Subscribed ✓" else "Subscribe",
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isSubscribed) palette.primaryText else palette.background
+                                )
+                            }
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(10.dp))
+                    if (state.actualAudioBitrateKbps > 0 || state.activeResolutionLabel.isNotBlank()) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        val qualityText = if (state.playbackMode == PlaybackMode.AUDIO && state.actualAudioBitrateKbps > 0) {
+                            "Audio ${state.actualAudioBitrateKbps} kbps • ${formatSpeed(state.playbackSpeed)}x"
+                        } else {
+                            "${state.activeResolutionLabel} • ${formatSpeed(state.playbackSpeed)}x"
+                        }
+                        Text(qualityText, style = MaterialTheme.typography.labelSmall, color = palette.secondaryText.copy(alpha = 0.75f))
+                    }
 
-                    // Sleek Timeline Slider
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    // Seekbar
                     val duration = state.durationMs.coerceAtLeast(1L)
                     val sliderPos = if (state.isLive) 1f else (state.positionMs.toFloat() / duration.toFloat()).coerceIn(0f, 1f)
                     Row(
@@ -528,9 +658,9 @@ fun PlayerScreen(
                         Text(if (state.isLive) "" else formatClock(state.durationMs), style = MaterialTheme.typography.labelSmall, color = palette.secondaryText)
                     }
 
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
 
-                    // Minimalist Transport Controls inside the Glass Pill
+                    // Transport Controls: Shuffle | Previous (always enabled: restarts or skips back) | Play/Pause | Next | Repeat
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceEvenly,
@@ -539,8 +669,8 @@ fun PlayerScreen(
                         IconButton(onClick = { PlaybackCoordinator.toggleShuffle() }) {
                             Icon(Icons.Default.Shuffle, contentDescription = "Shuffle", tint = if (state.isShuffleEnabled) palette.primaryAccent else palette.secondaryText, modifier = Modifier.size(21.dp))
                         }
-                        IconButton(onClick = { PlaybackCoordinator.skipPrevious() }, enabled = state.hasPrevious) {
-                            Icon(Icons.Default.SkipPrevious, contentDescription = "Previous", tint = if (state.hasPrevious) palette.primaryText else palette.secondaryText.copy(alpha = 0.4f), modifier = Modifier.size(26.dp))
+                        IconButton(onClick = { PlaybackCoordinator.skipPrevious() }) {
+                            Icon(Icons.Default.SkipPrevious, contentDescription = "Previous", tint = palette.primaryText, modifier = Modifier.size(28.dp))
                         }
                         Surface(
                             modifier = Modifier.size(58.dp).clip(CircleShape).clickable { if (player?.isPlaying == true) player.pause() else player?.play() },
@@ -553,7 +683,7 @@ fun PlayerScreen(
                             }
                         }
                         IconButton(onClick = { PlaybackCoordinator.skipNext() }, enabled = state.hasNext) {
-                            Icon(Icons.Default.SkipNext, contentDescription = "Next", tint = if (state.hasNext) palette.primaryText else palette.secondaryText.copy(alpha = 0.4f), modifier = Modifier.size(26.dp))
+                            Icon(Icons.Default.SkipNext, contentDescription = "Next", tint = if (state.hasNext) palette.primaryText else palette.secondaryText.copy(alpha = 0.4f), modifier = Modifier.size(28.dp))
                         }
                         IconButton(onClick = { PlaybackCoordinator.cycleRepeatMode() }) {
                             Icon(
@@ -565,13 +695,11 @@ fun PlayerScreen(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
 
-                    // Clickable / Swipe-Up Handle Pill to Open Related Songs
+                    // Clickable / Swipe-Up Handle Pill for Related Songs
                     Surface(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .clickable { showRelatedSheet = !showRelatedSheet },
+                        modifier = Modifier.clip(RoundedCornerShape(50)).clickable { showRelatedSheet = !showRelatedSheet },
                         shape = RoundedCornerShape(50),
                         color = palette.primaryText.copy(alpha = 0.10f),
                         border = BorderStroke(1.dp, palette.glassBorder)
@@ -595,50 +723,32 @@ fun PlayerScreen(
                         }
                     }
 
-                    // Expandable Related Songs List directly inside the Glass Pill
                     AnimatedVisibility(
                         visible = showRelatedSheet,
                         enter = expandVertically() + fadeIn(),
                         exit = shrinkVertically() + fadeOut()
                     ) {
                         Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 12.dp)
-                                .height(210.dp)
+                            modifier = Modifier.fillMaxWidth().padding(top = 12.dp).height(205.dp)
                         ) {
                             if (relatedSongs.isEmpty()) {
                                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                     Text("No related songs available yet.", style = MaterialTheme.typography.bodySmall, color = palette.secondaryText)
                                 }
                             } else {
-                                LazyColumn(
-                                    modifier = Modifier.fillMaxSize(),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
+                                LazyColumn(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     items(relatedSongs.take(15), key = { it.url }) { rel ->
                                         Surface(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .clickable {
-                                                    PlaybackCoordinator.playVideo(rel)
-                                                    showRelatedSheet = false
-                                                },
+                                            modifier = Modifier.fillMaxWidth().clickable {
+                                                PlaybackCoordinator.playVideo(rel)
+                                                showRelatedSheet = false
+                                            },
                                             shape = RoundedCornerShape(14.dp),
-                                            color = palette.cardBackground.copy(alpha = 0.72f),
+                                            color = palette.cardBackground.copy(alpha = 0.76f),
                                             border = BorderStroke(1.dp, palette.glassBorder)
                                         ) {
-                                            Row(
-                                                modifier = Modifier.padding(8.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                            ) {
-                                                AsyncImage(
-                                                    model = rel.thumbnailUrl,
-                                                    contentDescription = rel.title,
-                                                    contentScale = ContentScale.Crop,
-                                                    modifier = Modifier.size(52.dp, 40.dp).clip(RoundedCornerShape(8.dp))
-                                                )
+                                            Row(modifier = Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                                AsyncImage(model = rel.thumbnailUrl, contentDescription = rel.title, contentScale = ContentScale.Crop, modifier = Modifier.size(52.dp, 40.dp).clip(RoundedCornerShape(8.dp)))
                                                 Column(modifier = Modifier.weight(1f)) {
                                                     Text(rel.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = palette.primaryText)
                                                     Text(rel.uploaderName, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall, color = palette.secondaryText)
@@ -653,15 +763,12 @@ fun PlayerScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(4.dp))
         }
     }
 
     if (showEqualizer) {
-        EqualizerDialog(
-            state = state.equalizerState,
-            onDismiss = { showEqualizer = false }
-        )
+        EqualizerDialog(state = state.equalizerState, onDismiss = { showEqualizer = false })
     }
 
     if (showQueueDialog) {
@@ -703,58 +810,59 @@ fun PlayerScreen(
         AlertDialog(
             onDismissRequest = { showPlaylistPicker = false },
             containerColor = palette.elevatedSurface,
-            title = { Text("Save Track", color = palette.primaryText) },
+            title = { Text("Save to Playlist", color = palette.primaryText) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    val chUrl = activeItem.uploaderUrl ?: state.currentDetails?.uploaderUrl
-                    if (chUrl != null) {
-                        Button(
-                            onClick = {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth().clickable {
+                            scope.launch {
+                                val existing = playlists.firstOrNull { it.name.equals("Saved for Later", ignoreCase = true) }
+                                val plId = existing?.id ?: store.createPlaylist("Saved for Later")
+                                store.addVideoToPlaylist(
+                                    plId,
+                                    PlaylistItemEntity(
+                                        playlistId = plId,
+                                        videoUrl = activeItem.url,
+                                        positionIndex = 0,
+                                        title = activeItem.title,
+                                        uploaderName = activeItem.uploaderName,
+                                        thumbnailUrl = activeItem.thumbnailUrl,
+                                        durationSeconds = activeItem.durationSeconds
+                                    )
+                                )
+                            }
+                            showPlaylistPicker = false
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        color = palette.controlHighlight,
+                        border = BorderStroke(1.dp, palette.primaryAccent)
+                    ) {
+                        Text("Saved for Later", modifier = Modifier.padding(12.dp), color = palette.primaryText, fontWeight = FontWeight.Bold)
+                    }
+                    playlists.filterNot { it.name.equals("Saved for Later", ignoreCase = true) }.forEach { pl ->
+                        Surface(
+                            modifier = Modifier.fillMaxWidth().clickable {
                                 scope.launch {
-                                    if (isSubscribed) store.removeSubscription(chUrl)
-                                    else store.upsertSubscription(
-                                        SubscriptionEntity(
-                                            channelUrl = chUrl,
-                                            name = activeItem.uploaderName.ifBlank { "Channel" },
-                                            avatarUrl = state.currentDetails?.uploaderAvatarUrl
+                                    store.addVideoToPlaylist(
+                                        pl.id,
+                                        PlaylistItemEntity(
+                                            playlistId = pl.id,
+                                            videoUrl = activeItem.url,
+                                            positionIndex = 0,
+                                            title = activeItem.title,
+                                            uploaderName = activeItem.uploaderName,
+                                            thumbnailUrl = activeItem.thumbnailUrl,
+                                            durationSeconds = activeItem.durationSeconds
                                         )
                                     )
                                 }
+                                showPlaylistPicker = false
                             },
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = ButtonDefaults.buttonColors(containerColor = if (isSubscribed) palette.secondaryAccent else palette.primaryAccent, contentColor = palette.background)
+                            shape = RoundedCornerShape(12.dp),
+                            color = palette.cardBackground,
+                            border = BorderStroke(1.dp, palette.glassBorder)
                         ) {
-                            Text(if (isSubscribed) "Unsubscribe from ${activeItem.uploaderName}" else "Subscribe to ${activeItem.uploaderName}")
-                        }
-                    }
-                    if (playlists.isEmpty()) {
-                        Text("Create a playlist in Favorites first to save tracks.", style = MaterialTheme.typography.bodySmall, color = palette.secondaryText)
-                    } else {
-                        playlists.forEach { pl ->
-                            Surface(
-                                modifier = Modifier.fillMaxWidth().clickable {
-                                    scope.launch {
-                                        store.addVideoToPlaylist(
-                                            pl.id,
-                                            PlaylistItemEntity(
-                                                playlistId = pl.id,
-                                                videoUrl = activeItem.url,
-                                                positionIndex = 0,
-                                                title = activeItem.title,
-                                                uploaderName = activeItem.uploaderName,
-                                                thumbnailUrl = activeItem.thumbnailUrl,
-                                                durationSeconds = activeItem.durationSeconds
-                                            )
-                                        )
-                                    }
-                                    showPlaylistPicker = false
-                                },
-                                shape = RoundedCornerShape(10.dp),
-                                color = palette.cardBackground,
-                                border = BorderStroke(1.dp, palette.glassBorder)
-                            ) {
-                                Text("Add to ${pl.name}", modifier = Modifier.padding(12.dp), color = palette.primaryText)
-                            }
+                            Text("Add to ${pl.name}", modifier = Modifier.padding(12.dp), color = palette.primaryText)
                         }
                     }
                 }
@@ -767,23 +875,32 @@ fun PlayerScreen(
 }
 
 @Composable
-private fun FrostedCircleButton(
+private fun QuickActionPill(
     icon: ImageVector,
-    contentDescription: String,
+    label: String,
     active: Boolean,
     onClick: () -> Unit
 ) {
     val palette = LocalAmbientPalette.current
     Surface(
-        modifier = Modifier.size(40.dp).clip(CircleShape).clickable(onClick = onClick),
-        shape = CircleShape,
+        modifier = Modifier.clip(RoundedCornerShape(50)).clickable(onClick = onClick),
+        shape = RoundedCornerShape(50),
         color = if (active) palette.controlHighlight else palette.glassOverlay,
         border = BorderStroke(1.dp, if (active) palette.primaryAccent else palette.glassBorder)
     ) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(icon, contentDescription = contentDescription, tint = palette.primaryText, modifier = Modifier.size(19.dp))
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Icon(icon, contentDescription = label, tint = if (active) palette.primaryAccent else palette.primaryText, modifier = Modifier.size(16.dp))
+            Text(label, style = MaterialTheme.typography.labelSmall, color = palette.primaryText)
         }
     }
+}
+
+private fun formatSpeed(speed: Float): String {
+    return if (speed == speed.toInt().toFloat()) "${speed.toInt()}.0" else speed.toString()
 }
 
 private fun formatClock(ms: Long): String {

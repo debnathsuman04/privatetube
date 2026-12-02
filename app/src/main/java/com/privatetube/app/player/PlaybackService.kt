@@ -341,6 +341,27 @@ class PlaybackService : MediaSessionService(), PlaybackCoordinator.ServiceCallba
         }
     }
 
+    override fun setTargetAudioBitrate(kbps: Int) {
+        serviceScope.launch { preferences.setTargetAudioBitrateKbps(kbps) }
+        val details = currentDetails
+        val mode = queueManager.currentState().playbackMode
+        if (details != null &&
+            !isPlayingLocalFile &&
+            details.streamType != MediaStreamType.LIVE
+        ) {
+            val savedPos = exoPlayer.currentPosition.coerceAtLeast(0L)
+            val wasPlaying = exoPlayer.playWhenReady
+            val resolved = StreamResolver.resolve(
+                details,
+                settings.maxResolution,
+                mode,
+                kbps,
+                settings.dataSaverEnabled
+            )
+            applyResolvedStream(details, resolved, savedPos, wasPlaying)
+        }
+    }
+
     override fun setPlaybackSpeed(speed: Float) {
         val clamped = speed.coerceIn(0.5f, 2.5f)
         exoPlayer.playbackParameters = PlaybackParameters(clamped)
@@ -409,6 +430,15 @@ class PlaybackService : MediaSessionService(), PlaybackCoordinator.ServiceCallba
                         settings.targetAudioBitrateKbps,
                         settings.dataSaverEnabled
                     )
+                    if (!queueManager.currentState().hasNext && res.data.relatedItems.isNotEmpty()) {
+                        val existingUrls = queueManager.currentState().items.map { it.url }.toMutableSet()
+                        res.data.relatedItems.take(15).forEach { rel ->
+                            if (existingUrls.add(rel.url)) {
+                                queueManager.addToQueue(rel)
+                            }
+                        }
+                        syncCoordinatorState()
+                    }
                     applyResolvedStream(res.data, resolved, startPos, autoPlay = true)
                 }
                 is ExtractorResult.Error -> {
