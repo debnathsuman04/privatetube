@@ -13,17 +13,24 @@ data class PlayerUiState(
     val playbackMode: PlaybackMode = PlaybackMode.VIDEO,
     val maxResolution: Int = 1080,
     val playbackSpeed: Float = 1.0f,
+    val targetAudioBitrateKbps: Int = 128,
+    val actualAudioBitrateKbps: Int = 0,
+    val dataSaverEnabled: Boolean = false,
+    val isOfflineLocal: Boolean = false,
     val isLive: Boolean = false,
     val isLoading: Boolean = false,
     val isPlaying: Boolean = false,
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
     val activeResolutionLabel: String = "",
+    val equalizerState: EqualizerState = EqualizerState(),
     val errorMessage: String? = null,
     val errorDetail: String? = null,
     val isRetryExhausted: Boolean = false
 ) {
     val currentItem: VideoSummary? get() = queue.getOrNull(currentIndex)
+    val previousItem: VideoSummary? get() = queue.getOrNull(currentIndex - 1)
+    val nextItem: VideoSummary? get() = queue.getOrNull(currentIndex + 1)
     val hasNext: Boolean get() = currentIndex in 0 until (queue.size - 1)
     val hasPrevious: Boolean get() = currentIndex > 0
 }
@@ -36,6 +43,8 @@ object PlaybackCoordinator {
 
     interface ServiceCallback {
         fun playVideo(summary: VideoSummary)
+        fun playQueue(items: List<VideoSummary>, shuffle: Boolean)
+        fun playLocalFile(uriString: String, title: String, uploaderName: String, thumbnailUrl: String?, isAudioOnly: Boolean)
         fun playNext(summary: VideoSummary)
         fun addToQueue(summary: VideoSummary)
         fun skipNext()
@@ -44,6 +53,9 @@ object PlaybackCoordinator {
         fun togglePlaybackMode()
         fun setMaxResolution(height: Int)
         fun setPlaybackSpeed(speed: Float)
+        fun setEqualizerEnabled(enabled: Boolean)
+        fun selectEqualizerPreset(presetIndex: Int)
+        fun setEqualizerBandLevel(bandIndex: Int, levelMb: Int)
         fun retryCurrent()
     }
 
@@ -52,6 +64,9 @@ object PlaybackCoordinator {
     }
 
     fun playVideo(summary: VideoSummary) = serviceCallback?.playVideo(summary)
+    fun playQueue(items: List<VideoSummary>, shuffle: Boolean = false) = serviceCallback?.playQueue(items, shuffle)
+    fun playLocalFile(uriString: String, title: String, uploaderName: String, thumbnailUrl: String?, isAudioOnly: Boolean) =
+        serviceCallback?.playLocalFile(uriString, title, uploaderName, thumbnailUrl, isAudioOnly)
     fun playNext(summary: VideoSummary) = serviceCallback?.playNext(summary)
     fun addToQueue(summary: VideoSummary) = serviceCallback?.addToQueue(summary)
     fun skipNext() = serviceCallback?.skipNext()
@@ -60,5 +75,8 @@ object PlaybackCoordinator {
     fun togglePlaybackMode() = serviceCallback?.togglePlaybackMode()
     fun setMaxResolution(height: Int) = serviceCallback?.setMaxResolution(height)
     fun setPlaybackSpeed(speed: Float) = serviceCallback?.setPlaybackSpeed(speed)
+    fun setEqualizerEnabled(enabled: Boolean) = serviceCallback?.setEqualizerEnabled(enabled)
+    fun selectEqualizerPreset(presetIndex: Int) = serviceCallback?.selectEqualizerPreset(presetIndex)
+    fun setEqualizerBandLevel(bandIndex: Int, levelMb: Int) = serviceCallback?.setEqualizerBandLevel(bandIndex, levelMb)
     fun retryCurrent() = serviceCallback?.retryCurrent()
 }

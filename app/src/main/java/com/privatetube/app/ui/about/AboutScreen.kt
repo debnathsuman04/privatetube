@@ -1,7 +1,10 @@
 package com.privatetube.app.ui.about
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -9,11 +12,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -23,7 +29,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.privatetube.app.BuildConfig
 import com.privatetube.app.ui.theme.GlassBorder
@@ -39,105 +47,78 @@ fun AboutScreen(onBack: () -> Unit) {
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Back",
-                    tint = TextPrimary
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = TextPrimary)
+            }
+            Text("About", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        }
+
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(72.dp)
+                    .background(Color(0xFF1A140A), CircleShape)
+                    .border(2.dp, WarmAmber, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Default.PlayArrow, contentDescription = null, tint = WarmAmber, modifier = Modifier.size(40.dp))
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+            Text("PrivateTube", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Text("Version ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = "Made with love by Suman ❤️ Pragati",
+                style = MaterialTheme.typography.titleSmall,
+                color = WarmAmber,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center
+            )
+        }
+
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(18.dp),
+            colors = CardDefaults.cardColors(containerColor = GlassSurface),
+            border = BorderStroke(1.dp, GlassBorder)
+        ) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("What PrivateTube Does", style = MaterialTheme.typography.titleSmall, color = WarmAmber, fontWeight = FontWeight.Bold)
+                Text(
+                    text = "Watch videos and listen to music or stories with zero ads, background audio, Picture-in-Picture, offline downloads, and live lyrics — all without needing a Google account.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = TextSecondary
                 )
             }
-            Text(
-                text = "About PrivateTube",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold
-            )
         }
 
-        AboutCard(title = "Project & Developer") {
-            Text(
-                text = "PrivateTube v${BuildConfig.VERSION_NAME}",
-                style = MaterialTheme.typography.titleMedium,
-                color = WarmAmber,
-                fontWeight = FontWeight.Bold
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = "Developer: SuPra D",
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = TextPrimary
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = "PrivateTube is a lightweight, ad-free, privacy-first YouTube client engineered for speed, distraction-free viewing, background audio playback, and battery-friendly AMOLED dark design.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = TextSecondary
-            )
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(18.dp),
+            colors = CardDefaults.cardColors(containerColor = GlassSurface),
+            border = BorderStroke(1.dp, GlassBorder)
+        ) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Your Privacy", style = MaterialTheme.typography.titleSmall, color = WarmAmber, fontWeight = FontWeight.Bold)
+                Text("• No ads, no tracking, and no sign-in required.", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+                Text("• Subscriptions, history, and playlists stay only on your phone.", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+                Text("• Synced lyrics (when turned on in Settings) send the cleaned video title to LRCLIB to fetch lyrics.", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+                Text("• Updates only happen when you manually install a new release.", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+            }
         }
 
-        AboutCard(title = "Privacy & Update Guarantees") {
-            Text(
-                text = """
-                    • Zero Google Play Services, Firebase, ads, or analytics SDKs.
-                    • No Google account sign-in required; all data stays locally on your device.
-                    • android:allowBackup="false" prevents automatic cloud backup of local data.
-                    • Manual updates only: PrivateTube never checks for or downloads updates in the background — it updates only when you install a new signed release APK.
-                """.trimIndent(),
-                style = MaterialTheme.typography.bodyMedium,
-                color = TextSecondary
-            )
-        }
-
-        AboutCard(title = "Technical Architecture") {
-            Text(
-                text = """
-                    • Language & UI: Kotlin + Jetpack Compose (Material 3 AMOLED #000000 + Warm Amber #F5A623).
-                    • Extraction: Powered by NewPipeExtractor via a shared HTTP/2 OkHttp pool with in-memory stream caching.
-                    • Playback: AndroidX Media3 (ExoPlayer) with range-chunked streaming, MergingMediaSource for 1080p+, persistent Video/Audio mode, dynamic-aspect PiP, and background MediaSessionService.
-                    • Build Pipeline: Automated signed APK builds via GitHub Actions.
-                """.trimIndent(),
-                style = MaterialTheme.typography.bodyMedium,
-                color = TextSecondary
-            )
-        }
-
-        AboutCard(title = "License & Notices") {
-            Text(
-                text = """
-                    Licensed under GNU GPL-3.0 (personal use; source must remain open under GPL-3.0 if redistributed).
-
-                    Open-source attributions: NewPipeExtractor (GPL-3.0), AndroidX / Jetpack Compose / Media3 / Room / DataStore (Apache-2.0), OkHttp (Apache-2.0), and Coil (Apache-2.0).
-                """.trimIndent(),
-                style = MaterialTheme.typography.bodySmall,
-                color = TextSecondary
-            )
-        }
-    }
-}
-
-@Composable
-private fun AboutCard(title: String, content: @Composable () -> Unit) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = GlassSurface),
-        border = BorderStroke(1.dp, GlassBorder)
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.labelLarge,
-                color = WarmAmber,
-                fontWeight = FontWeight.SemiBold
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            content()
-        }
+        Text(
+            text = "Open-source software licensed under GNU GPL-3.0.",
+            modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
+            style = MaterialTheme.typography.labelSmall,
+            color = TextSecondary,
+            textAlign = TextAlign.Center
+        )
     }
 }

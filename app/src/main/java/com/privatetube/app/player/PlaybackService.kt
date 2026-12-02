@@ -29,6 +29,7 @@ import com.privatetube.app.MainActivity
 import com.privatetube.app.data.extractor.YouTubeRepository
 import com.privatetube.app.data.local.RoomLocalLibraryStore
 import com.privatetube.app.data.local.entity.HistoryEntity
+import com.privatetube.app.data.preferences.AppSettingsState
 import com.privatetube.app.data.preferences.PlaybackPreferences
 import com.privatetube.app.domain.model.ExtractorResult
 import com.privatetube.app.domain.model.MediaStreamType
@@ -40,7 +41,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
@@ -55,10 +55,12 @@ class PlaybackService : MediaSessionService(), PlaybackCoordinator.ServiceCallba
 
     private val dataSourceFactory by lazy { YouTubeDataSourceFactory() }
     private val recoveryController by lazy { StreamRecoveryController(YouTubeRepository.shared) }
+    private val equalizerController = EqualizerController()
     private val queueManager = PlaybackQueueManager()
+
+    private var settings = AppSettingsState()
     private var currentDetails: VideoDetails? = null
-    private var maxResolution: Int = 1080
-    private var playbackSpeed: Float = 1.0f
+    private var isPlayingLocalFile: Boolean = false
     private var loadJob: Job? = null
     private var lastHistoryWriteMs: Long = 0L
 
@@ -102,12 +104,27 @@ class PlaybackService : MediaSessionService(), PlaybackCoordinator.ServiceCallba
         PlaybackCoordinator.serviceCallback = this
 
         serviceScope.launch {
-            val savedMode = preferences.playbackModeFlow.first()
-            maxResolution = preferences.maxResolutionFlow.first()
-            playbackSpeed = preferences.playbackSpeedFlow.first()
-            queueManager.setPlaybackMode(savedMode)
-            exoPlayer.playbackParameters = PlaybackParameters(playbackSpeed)
-            syncCoordinatorState()
+            preferences.settingsFlow.collect { latest ->
+                settings = latest
+                queueManager.setPlaybackMode(latest.playbackMode)
+                exoPlayer.playbackParameters = PlaybackParameters(latest.playbackSpeed)
+                val eqState = equalizerController.attachToSession(
+                    exoPlayer.audioSessionId,
+                    latest.eqEnabled,
+                    latest.eqPresetIndex,
+                    latest.eqBandLevelsCsv
+                )
+                PlaybackCoordinator.updateState {
+                    it.copy(
+                        playbackMode = latest.playbackMode,
+                        maxResolution = latest.maxResolution,
+                        playbackSpeed = latest.playbackSpeed,
+                        targetAudioBitrateKbps = latest.targetAudioBitrateKbps,
+                        dataSaverEnabled = latest.dataSaverEnabled,
+                        equalizerState = eqState
+                    )
+                }
+            }
         }
 
         serviceScope.launch {
@@ -119,7 +136,7 @@ class PlaybackService : MediaSessionService(), PlaybackCoordinator.ServiceCallba
                         it.copy(positionMs = pos, durationMs = dur, isPlaying = true)
                     }
                     val now = System.currentTimeMillis()
-                    if (now - lastHistoryWriteMs >= HISTORY_WRITE_THROTTLE_MS) {
+                    if (!isPlayingLocalFile && now - lastHistoryWriteMs >= HISTORY_WRITE_THROTTLE_MS) {
                         persistCurrentWatchPosition(pos)
                     }
                 }
@@ -132,6 +149,7 @@ class PlaybackService : MediaSessionService(), PlaybackCoordinator.ServiceCallba
 
     override fun onDestroy() {
         flushPositionSyncBestEffort()
+        equalizerController.release() // Explicit release to prevent audio-effect leaks
         PlaybackCoordinator.serviceCallback = null
         loadJob?.cancel()
         mediaSession?.run {
@@ -144,10 +162,77 @@ class PlaybackService : MediaSessionService(), PlaybackCoordinator.ServiceCallba
     }
 
     override fun playVideo(summary: VideoSummary) {
+        isPlayingLocalFile = false
         flushCurrentWatchPosition()
         recoveryController.resetAttempts(summary.url)
         queueManager.playNow(summary)
         loadCurrentQueueItem(resumePositionMs = null, forceRefresh = false)
+    }
+
+    override fun playQueue(items: List<VideoSummary>, shuffle: Boolean) {
+        if (items.isEmpty()) return
+        isPlayingLocalFile = false
+        flushCurrentWatchPosition()
+        val ordered = if (shuffle) items.shuffled() else items
+        queueManager.playNow(ordered.first())
+        ordered.drop(1).forEach { queueManager.addToQueue(it) }
+        loadCurrentQueueItem(resumePositionMs = null, forceRefresh = false)
+    }
+
+    override fun playLocalFile(
+        uriString: String,
+        title: String,
+        uploaderName: String,
+        thumbnailUrl: String?,
+        isAudioOnly: Boolean
+    ) {
+        isPlayingLocalFile = true
+        loadJob?.cancel()
+        currentDetails = null
+        val localSummary = VideoSummary(
+            url = uriString,
+            title = title,
+            uploaderName = uploaderName,
+            uploaderUrl = null,
+            thumbnailUrl = thumbnailUrl,
+            durationSeconds = 0L,
+            viewCount = 0L,
+            isLive = false
+        )
+        queueManager.playNow(localSummary)
+        val mode = if (isAudioOnly) PlaybackMode.AUDIO else PlaybackMode.VIDEO
+        queueManager.setPlaybackMode(mode)
+
+        val metadata = MediaMetadata.Builder()
+            .setTitle(title)
+            .setArtist(uploaderName)
+            .setArtworkUri(thumbnailUrl?.let { Uri.parse(it) })
+            .build()
+        val mediaItem = MediaItem.Builder()
+            .setUri(Uri.parse(uriString))
+            .setMediaMetadata(metadata)
+            .build()
+
+        exoPlayer.setMediaItem(mediaItem)
+        exoPlayer.playbackParameters = PlaybackParameters(settings.playbackSpeed)
+        exoPlayer.prepare()
+        exoPlayer.playWhenReady = true
+
+        PlaybackCoordinator.updateState {
+            it.copy(
+                queue = queueManager.currentState().items,
+                currentIndex = queueManager.currentState().currentIndex,
+                currentDetails = null,
+                playbackMode = mode,
+                isOfflineLocal = true,
+                isLive = false,
+                isLoading = false,
+                activeResolutionLabel = if (isAudioOnly) "Offline Audio" else "Offline Video",
+                errorMessage = null,
+                errorDetail = null,
+                isRetryExhausted = false
+            )
+        }
     }
 
     override fun playNext(summary: VideoSummary) {
@@ -159,6 +244,7 @@ class PlaybackService : MediaSessionService(), PlaybackCoordinator.ServiceCallba
         val wasEmpty = queueManager.currentState().currentItem == null
         queueManager.addToQueue(summary)
         if (wasEmpty) {
+            isPlayingLocalFile = false
             loadCurrentQueueItem(resumePositionMs = null, forceRefresh = false)
         } else {
             syncCoordinatorState()
@@ -170,6 +256,7 @@ class PlaybackService : MediaSessionService(), PlaybackCoordinator.ServiceCallba
         val prevIndex = queueManager.currentState().currentIndex
         val next = queueManager.skipNext()
         if (next.currentIndex != prevIndex) {
+            isPlayingLocalFile = false
             next.currentItem?.let { recoveryController.resetAttempts(it.url) }
             loadCurrentQueueItem(resumePositionMs = null, forceRefresh = false)
         }
@@ -184,6 +271,7 @@ class PlaybackService : MediaSessionService(), PlaybackCoordinator.ServiceCallba
         val prevIndex = queueManager.currentState().currentIndex
         val prev = queueManager.skipPrevious()
         if (prev.currentIndex != prevIndex) {
+            isPlayingLocalFile = false
             prev.currentItem?.let { recoveryController.resetAttempts(it.url) }
             loadCurrentQueueItem(resumePositionMs = null, forceRefresh = false)
         }
@@ -192,11 +280,13 @@ class PlaybackService : MediaSessionService(), PlaybackCoordinator.ServiceCallba
     override fun selectQueueIndex(index: Int) {
         flushCurrentWatchPosition()
         val updated = queueManager.selectIndex(index)
+        isPlayingLocalFile = false
         updated.currentItem?.let { recoveryController.resetAttempts(it.url) }
         loadCurrentQueueItem(resumePositionMs = null, forceRefresh = false)
     }
 
     override fun togglePlaybackMode() {
+        if (isPlayingLocalFile) return
         val currentMode = queueManager.currentState().playbackMode
         val newMode = if (currentMode == PlaybackMode.VIDEO) PlaybackMode.AUDIO else PlaybackMode.VIDEO
         queueManager.setPlaybackMode(newMode)
@@ -206,34 +296,69 @@ class PlaybackService : MediaSessionService(), PlaybackCoordinator.ServiceCallba
         if (details != null && details.streamType != MediaStreamType.LIVE) {
             val savedPos = exoPlayer.currentPosition.coerceAtLeast(0L)
             val wasPlaying = exoPlayer.playWhenReady
-            applyResolvedStream(details, StreamResolver.resolve(details, maxResolution, newMode), savedPos, wasPlaying)
+            val resolved = StreamResolver.resolve(
+                details,
+                settings.maxResolution,
+                newMode,
+                settings.targetAudioBitrateKbps,
+                settings.dataSaverEnabled
+            )
+            applyResolvedStream(details, resolved, savedPos, wasPlaying)
         } else {
             syncCoordinatorState()
         }
     }
 
     override fun setMaxResolution(height: Int) {
-        maxResolution = height
         serviceScope.launch { preferences.setMaxResolution(height) }
         val details = currentDetails
         val mode = queueManager.currentState().playbackMode
         if (details != null &&
+            !isPlayingLocalFile &&
             details.streamType != MediaStreamType.LIVE &&
             mode == PlaybackMode.VIDEO
         ) {
             val savedPos = exoPlayer.currentPosition.coerceAtLeast(0L)
             val wasPlaying = exoPlayer.playWhenReady
-            applyResolvedStream(details, StreamResolver.resolve(details, maxResolution, mode), savedPos, wasPlaying)
-        } else {
-            syncCoordinatorState()
+            val resolved = StreamResolver.resolve(
+                details,
+                height,
+                mode,
+                settings.targetAudioBitrateKbps,
+                settings.dataSaverEnabled
+            )
+            applyResolvedStream(details, resolved, savedPos, wasPlaying)
         }
     }
 
     override fun setPlaybackSpeed(speed: Float) {
-        playbackSpeed = speed.coerceIn(0.5f, 2.5f)
-        exoPlayer.playbackParameters = PlaybackParameters(playbackSpeed)
-        serviceScope.launch { preferences.setPlaybackSpeed(playbackSpeed) }
-        syncCoordinatorState()
+        val clamped = speed.coerceIn(0.5f, 2.5f)
+        exoPlayer.playbackParameters = PlaybackParameters(clamped)
+        serviceScope.launch { preferences.setPlaybackSpeed(clamped) }
+    }
+
+    override fun setEqualizerEnabled(enabled: Boolean) {
+        val eqState = equalizerController.setEnabled(enabled)
+        PlaybackCoordinator.updateState { it.copy(equalizerState = eqState) }
+        serviceScope.launch {
+            preferences.setEqSettings(enabled, eqState.selectedPresetIndex, equalizerController.bandLevelsAsCsv())
+        }
+    }
+
+    override fun selectEqualizerPreset(presetIndex: Int) {
+        val eqState = equalizerController.selectPreset(presetIndex)
+        PlaybackCoordinator.updateState { it.copy(equalizerState = eqState) }
+        serviceScope.launch {
+            preferences.setEqSettings(eqState.isEnabled, presetIndex, equalizerController.bandLevelsAsCsv())
+        }
+    }
+
+    override fun setEqualizerBandLevel(bandIndex: Int, levelMb: Int) {
+        val eqState = equalizerController.setBandLevel(bandIndex, levelMb)
+        PlaybackCoordinator.updateState { it.copy(equalizerState = eqState) }
+        serviceScope.launch {
+            preferences.setEqSettings(eqState.isEnabled, -1, equalizerController.bandLevelsAsCsv())
+        }
     }
 
     override fun retryCurrent() {
@@ -251,6 +376,7 @@ class PlaybackService : MediaSessionService(), PlaybackCoordinator.ServiceCallba
                     queue = queueManager.currentState().items,
                     currentIndex = queueManager.currentState().currentIndex,
                     playbackMode = queueManager.currentState().playbackMode,
+                    isOfflineLocal = false,
                     isLoading = true,
                     errorMessage = null,
                     errorDetail = null,
@@ -266,7 +392,13 @@ class PlaybackService : MediaSessionService(), PlaybackCoordinator.ServiceCallba
                     currentDetails = res.data
                     recordInitialHistory(res.data, startPos)
                     val mode = queueManager.currentState().playbackMode
-                    val resolved = StreamResolver.resolve(res.data, maxResolution, mode)
+                    val resolved = StreamResolver.resolve(
+                        res.data,
+                        settings.maxResolution,
+                        mode,
+                        settings.targetAudioBitrateKbps,
+                        settings.dataSaverEnabled
+                    )
                     applyResolvedStream(res.data, resolved, startPos, autoPlay = true)
                 }
                 is ExtractorResult.Error -> {
@@ -305,7 +437,7 @@ class PlaybackService : MediaSessionService(), PlaybackCoordinator.ServiceCallba
 
     private fun persistCurrentWatchPosition(positionMs: Long) {
         val details = currentDetails ?: return
-        if (details.streamType == MediaStreamType.LIVE) return
+        if (isPlayingLocalFile || details.streamType == MediaStreamType.LIVE) return
         val now = System.currentTimeMillis()
         lastHistoryWriteMs = now
         serviceScope.launch(Dispatchers.IO) {
@@ -315,14 +447,14 @@ class PlaybackService : MediaSessionService(), PlaybackCoordinator.ServiceCallba
 
     private fun flushCurrentWatchPosition() {
         val details = currentDetails ?: return
-        if (details.streamType == MediaStreamType.LIVE) return
+        if (isPlayingLocalFile || details.streamType == MediaStreamType.LIVE) return
         val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
         persistCurrentWatchPosition(pos)
     }
 
     private fun flushPositionSyncBestEffort() {
         val details = currentDetails ?: return
-        if (details.streamType == MediaStreamType.LIVE) return
+        if (isPlayingLocalFile || details.streamType == MediaStreamType.LIVE) return
         val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
         val now = System.currentTimeMillis()
         CoroutineScope(Dispatchers.IO).launch {
@@ -337,38 +469,22 @@ class PlaybackService : MediaSessionService(), PlaybackCoordinator.ServiceCallba
                 it.copy(isLoading = true, errorMessage = null, errorDetail = null, isRetryExhausted = false)
             }
             val mode = queueManager.currentState().playbackMode
-            when (val outcome = recoveryController.recover(videoUrl, savedPositionMs, maxResolution, mode, isAutoRetry)) {
+            val effHeight = if (settings.dataSaverEnabled) minOf(settings.maxResolution, StreamResolver.DATA_SAVER_MAX_HEIGHT) else settings.maxResolution
+            when (val outcome = recoveryController.recover(videoUrl, savedPositionMs, effHeight, mode, isAutoRetry)) {
                 is RecoveryOutcome.Recovered -> {
                     currentDetails = outcome.freshDetails
-                    applyResolvedStream(
-                        details = outcome.freshDetails,
-                        resolved = outcome.resolvedStream,
-                        startPositionMs = outcome.resumePositionMs,
-                        autoPlay = true
-                    )
+                    applyResolvedStream(outcome.freshDetails, outcome.resolvedStream, outcome.resumePositionMs, autoPlay = true)
                 }
                 is RecoveryOutcome.Exhausted -> {
                     exoPlayer.stop()
                     PlaybackCoordinator.updateState {
-                        it.copy(
-                            isLoading = false,
-                            isPlaying = false,
-                            errorMessage = outcome.userMessage,
-                            errorDetail = outcome.detail,
-                            isRetryExhausted = true
-                        )
+                        it.copy(isLoading = false, isPlaying = false, errorMessage = outcome.userMessage, errorDetail = outcome.detail, isRetryExhausted = true)
                     }
                 }
                 is RecoveryOutcome.Failed -> {
                     exoPlayer.stop()
                     PlaybackCoordinator.updateState {
-                        it.copy(
-                            isLoading = false,
-                            isPlaying = false,
-                            errorMessage = StreamRecoveryController.EXHAUSTED_USER_MESSAGE,
-                            errorDetail = outcome.userMessage,
-                            isRetryExhausted = true
-                        )
+                        it.copy(isLoading = false, isPlaying = false, errorMessage = StreamRecoveryController.EXHAUSTED_USER_MESSAGE, errorDetail = outcome.userMessage, isRetryExhausted = true)
                     }
                 }
             }
@@ -388,65 +504,45 @@ class PlaybackService : MediaSessionService(), PlaybackCoordinator.ServiceCallba
             .setArtworkUri(details.thumbnailUrl?.let { Uri.parse(it) })
             .build()
 
+        var actualBitrate = 0
         val label: String
         val mediaSource = when (resolved) {
             is ResolvedStream.AdaptivePair -> {
-                label = "${resolved.video.height}p"
-                val videoItem = MediaItem.Builder()
-                    .setUri(resolved.video.url)
-                    .setMediaMetadata(metadata)
-                    .build()
-                val audioItem = MediaItem.Builder()
-                    .setUri(resolved.audio.url)
-                    .build()
+                actualBitrate = resolved.audio.bitrateKbps
+                label = if (settings.dataSaverEnabled) "${resolved.video.height}p (Data Saver)" else "${resolved.video.height}p"
+                val videoItem = MediaItem.Builder().setUri(resolved.video.url).setMediaMetadata(metadata).build()
+                val audioItem = MediaItem.Builder().setUri(resolved.audio.url).build()
                 val videoSource = ProgressiveMediaSource.Factory(dataSourceFactory).createMediaSource(videoItem)
                 val audioSource = ProgressiveMediaSource.Factory(dataSourceFactory).createMediaSource(audioItem)
                 MergingMediaSource(true, videoSource, audioSource)
             }
             is ResolvedStream.Progressive -> {
                 label = "${resolved.video.height}p"
-                val item = MediaItem.Builder()
-                    .setUri(resolved.video.url)
-                    .setMediaMetadata(metadata)
-                    .build()
+                val item = MediaItem.Builder().setUri(resolved.video.url).setMediaMetadata(metadata).build()
                 ProgressiveMediaSource.Factory(dataSourceFactory).createMediaSource(item)
             }
             is ResolvedStream.AudioOnly -> {
-                label = "Audio ${resolved.audio.bitrateKbps}kbps"
-                val item = MediaItem.Builder()
-                    .setUri(resolved.audio.url)
-                    .setMediaMetadata(metadata)
-                    .build()
+                actualBitrate = resolved.audio.bitrateKbps
+                label = StreamResolver.formatBitrateLabel(settings.targetAudioBitrateKbps, actualBitrate, settings.dataSaverEnabled)
+                val item = MediaItem.Builder().setUri(resolved.audio.url).setMediaMetadata(metadata).build()
                 ProgressiveMediaSource.Factory(dataSourceFactory).createMediaSource(item)
             }
             is ResolvedStream.Live -> {
                 label = "LIVE"
-                val item = MediaItem.Builder()
-                    .setUri(resolved.url)
-                    .setMediaMetadata(metadata)
-                    .build()
-                if (resolved.isHls) {
-                    HlsMediaSource.Factory(dataSourceFactory).createMediaSource(item)
-                } else {
-                    DashMediaSource.Factory(dataSourceFactory).createMediaSource(item)
-                }
+                val item = MediaItem.Builder().setUri(resolved.url).setMediaMetadata(metadata).build()
+                if (resolved.isHls) HlsMediaSource.Factory(dataSourceFactory).createMediaSource(item)
+                else DashMediaSource.Factory(dataSourceFactory).createMediaSource(item)
             }
             is ResolvedStream.Unavailable -> {
                 PlaybackCoordinator.updateState {
-                    it.copy(
-                        isLoading = false,
-                        isPlaying = false,
-                        errorMessage = StreamRecoveryController.EXHAUSTED_USER_MESSAGE,
-                        errorDetail = resolved.reason,
-                        isRetryExhausted = true
-                    )
+                    it.copy(isLoading = false, isPlaying = false, errorMessage = StreamRecoveryController.EXHAUSTED_USER_MESSAGE, errorDetail = resolved.reason, isRetryExhausted = true)
                 }
                 return
             }
         }
 
         exoPlayer.setMediaSource(mediaSource, startPositionMs)
-        exoPlayer.playbackParameters = PlaybackParameters(playbackSpeed)
+        exoPlayer.playbackParameters = PlaybackParameters(settings.playbackSpeed)
         exoPlayer.prepare()
         exoPlayer.playWhenReady = autoPlay
 
@@ -456,8 +552,11 @@ class PlaybackService : MediaSessionService(), PlaybackCoordinator.ServiceCallba
                 currentIndex = queueManager.currentState().currentIndex,
                 currentDetails = details,
                 playbackMode = mode,
-                maxResolution = maxResolution,
-                playbackSpeed = playbackSpeed,
+                maxResolution = settings.maxResolution,
+                playbackSpeed = settings.playbackSpeed,
+                targetAudioBitrateKbps = settings.targetAudioBitrateKbps,
+                actualAudioBitrateKbps = actualBitrate,
+                dataSaverEnabled = settings.dataSaverEnabled,
                 isLive = details.streamType == MediaStreamType.LIVE,
                 isLoading = false,
                 activeResolutionLabel = label,
@@ -471,56 +570,52 @@ class PlaybackService : MediaSessionService(), PlaybackCoordinator.ServiceCallba
     private fun syncCoordinatorState() {
         val qs = queueManager.currentState()
         PlaybackCoordinator.updateState {
-            it.copy(
-                queue = qs.items,
-                currentIndex = qs.currentIndex,
-                playbackMode = qs.playbackMode,
-                maxResolution = maxResolution,
-                playbackSpeed = playbackSpeed
-            )
+            it.copy(queue = qs.items, currentIndex = qs.currentIndex, playbackMode = qs.playbackMode)
         }
     }
 
     private val playerListener = object : Player.Listener {
+        override fun onAudioSessionIdChanged(audioSessionId: Int) {
+            // Reattach Equalizer whenever Media3 assigns a new audio session ID
+            val eqState = equalizerController.attachToSession(
+                audioSessionId,
+                settings.eqEnabled,
+                settings.eqPresetIndex,
+                settings.eqBandLevelsCsv
+            )
+            PlaybackCoordinator.updateState { it.copy(equalizerState = eqState) }
+        }
+
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
             PlaybackCoordinator.updateState {
-                it.copy(
-                    isPlaying = isPlaying,
-                    positionMs = pos,
-                    durationMs = exoPlayer.duration.coerceAtLeast(0L)
-                )
+                it.copy(isPlaying = isPlaying, positionMs = pos, durationMs = exoPlayer.duration.coerceAtLeast(0L))
             }
-            if (!isPlaying) {
-                persistCurrentWatchPosition(pos)
-            }
+            if (!isPlaying) persistCurrentWatchPosition(pos)
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
             if (playbackState == Player.STATE_ENDED) {
                 persistCurrentWatchPosition(0L)
-                if (queueManager.currentState().hasNext) {
-                    skipNext()
-                }
+                if (queueManager.currentState().hasNext) skipNext()
             }
         }
 
         override fun onPlayerError(error: PlaybackException) {
+            if (isPlayingLocalFile) {
+                PlaybackCoordinator.updateState {
+                    it.copy(isLoading = false, isPlaying = false, errorMessage = "Unable to play local file", errorDetail = error.errorCodeName, isRetryExhausted = true)
+                }
+                return
+            }
             val httpStatus = findHttpStatusCode(error)
             val item = queueManager.currentState().currentItem
             val savedPos = exoPlayer.currentPosition.coerceAtLeast(0L)
-
             if (item != null && recoveryController.isRecoverableHttpError(error.errorCode, httpStatus)) {
                 runRecovery(item.url, savedPos, isAutoRetry = true)
             } else {
                 PlaybackCoordinator.updateState {
-                    it.copy(
-                        isLoading = false,
-                        isPlaying = false,
-                        errorMessage = StreamRecoveryController.EXHAUSTED_USER_MESSAGE,
-                        errorDetail = "Playback error (${error.errorCodeName}). Tap Retry or skip to the next item.",
-                        isRetryExhausted = true
-                    )
+                    it.copy(isLoading = false, isPlaying = false, errorMessage = StreamRecoveryController.EXHAUSTED_USER_MESSAGE, errorDetail = "Playback error (${error.errorCodeName}).", isRetryExhausted = true)
                 }
             }
         }
@@ -530,9 +625,7 @@ class PlaybackService : MediaSessionService(), PlaybackCoordinator.ServiceCallba
         var current = error
         var depth = 0
         while (current != null && depth < 6) {
-            if (current is HttpDataSource.InvalidResponseCodeException) {
-                return current.responseCode
-            }
+            if (current is HttpDataSource.InvalidResponseCodeException) return current.responseCode
             current = current.cause
             depth++
         }
@@ -540,21 +633,18 @@ class PlaybackService : MediaSessionService(), PlaybackCoordinator.ServiceCallba
     }
 
     private inner class QueueForwardingPlayer(player: Player) : ForwardingPlayer(player) {
-        override fun getAvailableCommands(): Player.Commands {
-            return super.getAvailableCommands().buildUpon()
+        override fun getAvailableCommands(): Player.Commands =
+            super.getAvailableCommands().buildUpon()
                 .add(COMMAND_SEEK_TO_NEXT)
                 .add(COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
                 .add(COMMAND_SEEK_TO_PREVIOUS)
                 .add(COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
                 .build()
-        }
 
-        override fun isCommandAvailable(command: Int): Boolean {
-            return when (command) {
-                COMMAND_SEEK_TO_NEXT, COMMAND_SEEK_TO_NEXT_MEDIA_ITEM -> queueManager.currentState().hasNext
-                COMMAND_SEEK_TO_PREVIOUS, COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM -> true
-                else -> super.isCommandAvailable(command)
-            }
+        override fun isCommandAvailable(command: Int): Boolean = when (command) {
+            COMMAND_SEEK_TO_NEXT, COMMAND_SEEK_TO_NEXT_MEDIA_ITEM -> queueManager.currentState().hasNext
+            COMMAND_SEEK_TO_PREVIOUS, COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM -> true
+            else -> super.isCommandAvailable(command)
         }
 
         override fun seekToNext() = skipNext()
@@ -566,14 +656,9 @@ class PlaybackService : MediaSessionService(), PlaybackCoordinator.ServiceCallba
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val nm = getSystemService(NotificationManager::class.java)
-            val channel = NotificationChannel(
-                CHANNEL_ID,
-                "Media Playback",
-                NotificationManager.IMPORTANCE_LOW
-            ).apply {
-                description = "Background audio and video playback controls"
-            }
-            nm.createNotificationChannel(channel)
+            nm.createNotificationChannel(
+                NotificationChannel(CHANNEL_ID, "Media Playback", NotificationManager.IMPORTANCE_LOW)
+            )
         }
     }
 

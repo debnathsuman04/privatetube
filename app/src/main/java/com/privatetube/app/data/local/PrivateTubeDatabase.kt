@@ -5,9 +5,11 @@ import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import com.privatetube.app.data.local.dao.BackupRestoreDao
+import com.privatetube.app.data.local.dao.DownloadDao
 import com.privatetube.app.data.local.dao.HistoryDao
 import com.privatetube.app.data.local.dao.PlaylistDao
 import com.privatetube.app.data.local.dao.SubscriptionDao
+import com.privatetube.app.data.local.entity.DownloadEntity
 import com.privatetube.app.data.local.entity.HistoryEntity
 import com.privatetube.app.data.local.entity.LocalPlaylistEntity
 import com.privatetube.app.data.local.entity.PlaylistItemEntity
@@ -18,9 +20,10 @@ import com.privatetube.app.data.local.entity.SubscriptionEntity
         SubscriptionEntity::class,
         HistoryEntity::class,
         LocalPlaylistEntity::class,
-        PlaylistItemEntity::class
+        PlaylistItemEntity::class,
+        DownloadEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = true
 )
 abstract class PrivateTubeDatabase : RoomDatabase() {
@@ -28,6 +31,7 @@ abstract class PrivateTubeDatabase : RoomDatabase() {
     abstract fun historyDao(): HistoryDao
     abstract fun playlistDao(): PlaylistDao
     abstract fun backupRestoreDao(): BackupRestoreDao
+    abstract fun downloadDao(): DownloadDao
 
     companion object {
         @Volatile
@@ -39,7 +43,10 @@ abstract class PrivateTubeDatabase : RoomDatabase() {
                     context.applicationContext,
                     PrivateTubeDatabase::class.java,
                     "privatetube.db"
-                ).build().also { INSTANCE = it }
+                )
+                    .addMigrations(DatabaseMigrations.MIGRATION_1_2)
+                    .build()
+                    .also { INSTANCE = it }
             }
         }
     }

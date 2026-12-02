@@ -24,10 +24,14 @@ sealed interface ResolvedStream {
 
 object StreamResolver {
 
+    const val DATA_SAVER_MAX_HEIGHT = 480
+
     fun resolve(
         details: VideoDetails,
         maxHeight: Int = 1080,
-        mode: PlaybackMode = PlaybackMode.VIDEO
+        mode: PlaybackMode = PlaybackMode.VIDEO,
+        targetAudioBitrateKbps: Int = 128,
+        dataSaverEnabled: Boolean = false
     ): ResolvedStream {
         if (details.streamType == MediaStreamType.LIVE) {
             val hls = details.hlsUrl?.takeIf { it.isNotBlank() }
@@ -37,26 +41,72 @@ object StreamResolver {
             return ResolvedStream.Unavailable("Live stream manifest URL is unavailable.")
         }
 
-        val bestAudio = pickBestAudio(details.audioStreams)
+        val effectiveMaxHeight = if (dataSaverEnabled) minOf(maxHeight, DATA_SAVER_MAX_HEIGHT) else maxHeight
+        val bestAudio = pickAudioForTarget(details.audioStreams, targetAudioBitrateKbps, dataSaverEnabled)
 
         if (mode == PlaybackMode.AUDIO) {
             if (bestAudio != null) return ResolvedStream.AudioOnly(bestAudio)
-            val prog = pickBestVideo(details.progressiveStreams, maxHeight)
+            val prog = pickBestVideo(details.progressiveStreams, effectiveMaxHeight)
             if (prog != null) return ResolvedStream.Progressive(prog)
             return ResolvedStream.Unavailable("No playable audio stream found.")
         }
 
-        val bestAdaptiveVideo = pickBestVideo(details.videoOnlyStreams, maxHeight)
+        val bestAdaptiveVideo = pickBestVideo(details.videoOnlyStreams, effectiveMaxHeight)
         if (bestAdaptiveVideo != null && bestAudio != null) {
             return ResolvedStream.AdaptivePair(bestAdaptiveVideo, bestAudio)
         }
 
-        val bestProgressive = pickBestVideo(details.progressiveStreams, maxHeight)
+        val bestProgressive = pickBestVideo(details.progressiveStreams, effectiveMaxHeight)
         if (bestProgressive != null) {
             return ResolvedStream.Progressive(bestProgressive)
         }
 
         return ResolvedStream.Unavailable("No playable video stream found for this item.")
+    }
+
+    /**
+     * New Feature 4: Picks the real available audio stream closest to (but not exceeding)
+     * targetBitrateKbps. If none exist <= target, falls back to the lowest available.
+     * In Data Saver mode, always picks the lowest available bitrate.
+     */
+    fun pickAudioForTarget(
+        streams: List<AudioStreamOption>,
+        targetBitrateKbps: Int = 128,
+        dataSaverEnabled: Boolean = false
+    ): AudioStreamOption? {
+        if (streams.isEmpty()) return null
+        val positive = streams.filter { it.bitrateKbps > 0 }.ifEmpty { streams }
+
+        if (dataSaverEnabled) {
+            return positive.sortedWith(
+                compareBy<AudioStreamOption> { it.bitrateKbps }
+                    .thenByDescending { audioCodecPriority(it.codec, it.mimeType) }
+            ).firstOrNull()
+        }
+
+        val atOrBelowTarget = positive.filter { it.bitrateKbps <= targetBitrateKbps }
+        if (atOrBelowTarget.isNotEmpty()) {
+            return atOrBelowTarget.sortedWith(
+                compareByDescending<AudioStreamOption> { it.bitrateKbps }
+                    .thenByDescending { audioCodecPriority(it.codec, it.mimeType) }
+            ).firstOrNull()
+        }
+
+        // Edge case: no stream <= target -> pick the lowest available to respect data-usage intent
+        return positive.sortedWith(
+            compareBy<AudioStreamOption> { it.bitrateKbps }
+                .thenByDescending { audioCodecPriority(it.codec, it.mimeType) }
+        ).firstOrNull()
+    }
+
+    fun formatBitrateLabel(targetKbps: Int, actualKbps: Int, dataSaverEnabled: Boolean): String {
+        if (actualKbps <= 0) return "Audio"
+        if (dataSaverEnabled) return "Data Saver · ${actualKbps} kbps"
+        return if (kotlin.math.abs(targetKbps - actualKbps) >= 16) {
+            "Target: ${targetKbps} kbps · Using: ${actualKbps} kbps"
+        } else {
+            "Audio ${actualKbps} kbps"
+        }
     }
 
     fun availableResolutions(details: VideoDetails): List<Int> {
@@ -80,14 +130,6 @@ object StreamResolver {
             compareByDescending<VideoStreamOption> { it.height }
                 .thenByDescending { codecPriority(it.codec, it.mimeType) }
                 .thenByDescending { it.fps }
-        ).firstOrNull()
-    }
-
-    private fun pickBestAudio(streams: List<AudioStreamOption>): AudioStreamOption? {
-        if (streams.isEmpty()) return null
-        return streams.sortedWith(
-            compareByDescending<AudioStreamOption> { audioCodecPriority(it.codec, it.mimeType) }
-                .thenByDescending { it.bitrateKbps }
         ).firstOrNull()
     }
 

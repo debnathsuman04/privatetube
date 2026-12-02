@@ -1,22 +1,16 @@
 # Build Progress
 
-## Phase 1 — Repo, Signing & CI/CD
-- **Status:** Complete (`v0.1.0`)
+## Phases 1–4
+- **Status:** Complete (`v0.1.0` through `v0.4.0` verified on phone)
 
-## Phase 2 — Extractor Bridge
-- **Status:** Complete (`v0.2.0`)
-
-## Phase 3 — Playback, Background Audio, Queue, PiP & About Page
-- **Status:** Complete (`v0.3.0` — verified on device)
-
-## Phase 4 — Local-First Storage & Backups
-- **Status:** Complete (`v0.4.0` — green CI with Room v1, validated scoped SAF backups, throttled history, and adaptive icon)
+## Phase 5 — 3-Style Blended UI/UX, Welcome Animation, Startup Hub, Live Lyrics, Downloads, Equalizer, Data Saver & Bitrate
+- **Status:** In Progress — Implemented & packaged; awaiting push & green CI before tagging `v0.5.0`
 - **Implemented:**
-  - Room `PrivateTubeDatabase` v1 (`exportSchema = true`, zero `@Parcelize`): `subscriptions`, `history`, `local_playlists`, `playlist_items` (FK CASCADE + unique index).
-  - Atomic validate-before-wipe restore (`BackupSerializer` -> `ParsedBackup` -> `BackupRestoreManager` -> scoped `@Transaction` DAO `replaceSubscriptions` vs `replaceFullLibrary`).
-  - Full Backup confirmation dialog before destructive restore; NewPipe import scoped to `subscriptions` only + filters `service_id != 0` with imported/skipped counts.
-  - SAF `SafBackupHelper` silent no-op on cancelled/null URI.
-  - Throttled 5-second watch-position writes in `PlaybackService` + immediate flush on pause/skip/destroy + automatic resume from `lastPositionMs`.
-  - Custom adaptive AMOLED + Warm Amber app icon (`ic_launcher`) and horizontally scrollable player utility chips.
-  - Unit tests: `BackupSerializerTest`, `LocalLibraryStoreTest`.
-- **Gate Remaining:** Push to `main` (no tag yet), confirm green `CI` (`lintDebug`, `testDebugUnitTest`, `assembleDebug`), then run phone manual checklist before tagging `v0.4.0`.
+  - Non-destructive Room `Migration(1, 2)` adding `downloads` table (zero `fallbackToDestructiveMigration`).
+  - Welcome animation (`WelcomeOverlay`), Startup Home Hub (`Trending`, `Subscriptions` with Semaphore<=4 & Shorts filter, `Watch History`, `Saved for Later`, `Downloads`), 4-icon Bottom Navigation Dock, redesigned minimalist app logo.
+  - Spotify-style Live Synced Lyrics (`LRCLIB` + `LrcParser` + tap-to-seek) with Settings privacy toggle (`showSyncedLyrics`).
+  - Offline Downloads (`WorkManager` + `MediaStore` `Download/PrivateTube/`, native `.m4a`/`.opus` audio + `MediaMuxer` `.mp4` video; experimental MP3 re-encode intentionally skipped for v0.5.0 to avoid bundling heavy native FFmpeg/LAME binaries).
+  - Equalizer (`EqualizerController` attached to ExoPlayer audio session, auto-reattaching on `onAudioSessionIdChanged`, explicit release on destroy, DataStore persistence).
+  - Data Saver mode (480p cap, lowest audio bitrate, `ConnectivityManager.isActiveNetworkMetered` feed deferral) + Selectable Audio Bitrate (64–320 kbps best-available match with honest fallback label).
+  - Clean user-friendly About page crediting **Suman ❤️ Pragati**.
+- **Gate Remaining:** Push to `main` (no tag yet), confirm green `CI`, then run phone manual checklist before tagging `v0.5.0`.

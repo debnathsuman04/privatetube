@@ -34,10 +34,11 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmarks
-import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -48,6 +49,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -63,6 +67,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -75,16 +80,23 @@ import androidx.media3.session.SessionToken
 import coil3.compose.AsyncImage
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
+import com.privatetube.app.data.download.DownloadManager
 import com.privatetube.app.data.extractor.YouTubeRepository
+import com.privatetube.app.data.preferences.AppSettingsState
+import com.privatetube.app.data.preferences.PlaybackPreferences
 import com.privatetube.app.domain.model.ExtractorResult
 import com.privatetube.app.domain.model.SearchResultItem
+import com.privatetube.app.domain.model.VideoSummary
 import com.privatetube.app.player.PipAspectRatioHelper
 import com.privatetube.app.player.PlaybackCoordinator
 import com.privatetube.app.player.PlaybackMode
 import com.privatetube.app.player.PlaybackService
 import com.privatetube.app.ui.about.AboutScreen
+import com.privatetube.app.ui.home.HomeScreen
 import com.privatetube.app.ui.library.LibraryScreen
 import com.privatetube.app.ui.player.PlayerScreen
+import com.privatetube.app.ui.settings.SettingsScreen
+import com.privatetube.app.ui.splash.WelcomeOverlay
 import com.privatetube.app.ui.theme.AmoledBlack
 import com.privatetube.app.ui.theme.ErrorRed
 import com.privatetube.app.ui.theme.GlassBorder
@@ -95,6 +107,13 @@ import com.privatetube.app.ui.theme.TextPrimary
 import com.privatetube.app.ui.theme.TextSecondary
 import com.privatetube.app.ui.theme.WarmAmber
 import kotlinx.coroutines.launch
+
+private enum class MainTab(val label: String) {
+    HOME("Home"),
+    LIBRARY("Library"),
+    SEARCH("Search"),
+    SETTINGS("Settings")
+}
 
 class MainActivity : ComponentActivity() {
 
@@ -114,7 +133,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private val notificationPermissionLauncher =
+    private val permissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -130,7 +149,8 @@ class MainActivity : ComponentActivity() {
                 PrivateTubeRoot(
                     player = mediaController,
                     isInPipMode = isInPipModeState,
-                    onEnterPip = { enterVideoPip() }
+                    onEnterPip = { enterVideoPip() },
+                    onEnsureLegacyStorage = { ensureLegacyStoragePermission() }
                 )
             }
         }
@@ -168,15 +188,10 @@ class MainActivity : ComponentActivity() {
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
         val state = PlaybackCoordinator.uiState.value
-        if (state.isPlaying && state.playbackMode == PlaybackMode.VIDEO) {
-            enterVideoPip()
-        }
+        if (state.isPlaying && state.playbackMode == PlaybackMode.VIDEO) enterVideoPip()
     }
 
-    override fun onPictureInPictureModeChanged(
-        isInPictureInPictureMode: Boolean,
-        newConfig: Configuration
-    ) {
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         isInPipModeState = isInPictureInPictureMode
     }
@@ -195,30 +210,28 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
             PlaybackCoordinator.uiState.value.playbackMode == PlaybackMode.VIDEO
         ) {
-            buildPipParams()?.let { params ->
-                runCatching { setPictureInPictureParams(params) }
-            }
+            buildPipParams()?.let { runCatching { setPictureInPictureParams(it) } }
         }
     }
 
     private fun enterVideoPip() {
-        val state = PlaybackCoordinator.uiState.value
-        if (state.playbackMode != PlaybackMode.VIDEO) return
-        buildPipParams()?.let { params ->
-            runCatching { enterPictureInPictureMode(params) }
-        }
+        if (PlaybackCoordinator.uiState.value.playbackMode != PlaybackMode.VIDEO) return
+        buildPipParams()?.let { runCatching { enterPictureInPictureMode(it) } }
     }
 
     private fun requestNotificationPermissionIfNeeded() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            val granted = ContextCompat.checkSelfPermission(
-                this,
-                Manifest.permission.POST_NOTIFICATIONS
-            ) == PackageManager.PERMISSION_GRANTED
-            if (!granted) {
-                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
         }
+    }
+
+    private fun ensureLegacyStoragePermission(): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) return true
+        val granted = ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+        if (!granted) permissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        return granted
     }
 }
 
@@ -226,19 +239,38 @@ class MainActivity : ComponentActivity() {
 private fun PrivateTubeRoot(
     player: Player?,
     isInPipMode: Boolean,
-    onEnterPip: () -> Unit
+    onEnterPip: () -> Unit,
+    onEnsureLegacyStorage: () -> Boolean
 ) {
-    val playerState by PlaybackCoordinator.uiState.collectAsState()
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val playerState by PlaybackCoordinator.uiState.collectAsState()
+    val prefs = remember { PlaybackPreferences(context) }
+    val settings by prefs.settingsFlow.collectAsState(initial = AppSettingsState())
+    val downloadManager = remember { DownloadManager(context) }
 
+    var showWelcome by remember { mutableStateOf(true) }
+    var activeTab by remember { mutableStateOf(MainTab.HOME) }
     var showAbout by remember { mutableStateOf(false) }
-    var showLibrary by remember { mutableStateOf(false) }
     var isPlayerExpanded by remember { mutableStateOf(false) }
 
     var query by remember { mutableStateOf("") }
     var isSearching by remember { mutableStateOf(false) }
     var searchError by remember { mutableStateOf<String?>(null) }
     var results by remember { mutableStateOf<List<SearchResultItem>>(emptyList()) }
+
+    fun triggerDownload(video: VideoSummary, mediaType: String) {
+        if (!onEnsureLegacyStorage()) return
+        scope.launch {
+            downloadManager.enqueueDownload(
+                video = video,
+                mediaType = mediaType,
+                maxHeight = settings.maxResolution,
+                targetBitrateKbps = settings.targetAudioBitrateKbps,
+                allowMobileData = settings.downloadOnMobileData
+            )
+        }
+    }
 
     fun runSearch() {
         val trimmed = query.trim()
@@ -254,10 +286,7 @@ private fun PrivateTubeRoot(
         }
     }
 
-    Surface(
-        modifier = Modifier.fillMaxSize().background(AmoledBlack),
-        color = AmoledBlack
-    ) {
+    Surface(modifier = Modifier.fillMaxSize().background(AmoledBlack), color = AmoledBlack) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -270,144 +299,126 @@ private fun PrivateTubeRoot(
                         player = player,
                         isInPipMode = isInPipMode,
                         onCollapse = { isPlayerExpanded = false },
-                        onEnterPip = onEnterPip
+                        onEnterPip = onEnterPip,
+                        onRequestDownload = ::triggerDownload
                     )
                 }
                 showAbout -> {
                     AboutScreen(onBack = { showAbout = false })
                 }
-                showLibrary -> {
-                    LibraryScreen(
-                        onBack = { showLibrary = false },
-                        onPlayVideo = { summary ->
-                            PlaybackCoordinator.playVideo(summary)
-                            showLibrary = false
-                            isPlayerExpanded = true
-                        }
-                    )
-                }
                 else -> {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("PrivateTube", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                            Row {
-                                IconButton(onClick = { showLibrary = true }) {
-                                    Icon(Icons.Default.Bookmarks, contentDescription = "Library", tint = WarmAmber)
-                                }
-                                IconButton(onClick = { showAbout = true }) {
-                                    Icon(Icons.Default.Info, contentDescription = "About PrivateTube", tint = WarmAmber)
-                                }
-                            }
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            OutlinedTextField(
-                                value = query,
-                                onValueChange = { query = it },
-                                modifier = Modifier.weight(1f),
-                                placeholder = { Text("Search YouTube...", color = TextSecondary) },
-                                leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Search", tint = WarmAmber) },
-                                singleLine = true,
-                                shape = RoundedCornerShape(28.dp),
-                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                                keyboardActions = KeyboardActions(onSearch = { runSearch() }),
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedBorderColor = WarmAmber,
-                                    unfocusedBorderColor = GlassBorder,
-                                    focusedContainerColor = GlassSurface,
-                                    unfocusedContainerColor = GlassSurface,
-                                    focusedTextColor = TextPrimary,
-                                    unfocusedTextColor = TextPrimary
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        Box(modifier = Modifier.weight(1f)) {
+                            when (activeTab) {
+                                MainTab.HOME -> HomeScreen(
+                                    onOpenSearch = { activeTab = MainTab.SEARCH },
+                                    onPlayVideo = { summary ->
+                                        PlaybackCoordinator.playVideo(summary)
+                                        isPlayerExpanded = true
+                                    },
+                                    onPlayOffline = { uri, title, uploader, thumb, isAudio ->
+                                        PlaybackCoordinator.playLocalFile(uri, title, uploader, thumb, isAudio)
+                                        isPlayerExpanded = true
+                                    },
+                                    onRequestDownload = ::triggerDownload
                                 )
-                            )
-                            Button(
-                                onClick = { runSearch() },
-                                shape = RoundedCornerShape(24.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = WarmAmber, contentColor = OnWarmAmber),
-                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
-                            ) {
-                                Text("Go", fontWeight = FontWeight.Bold)
-                            }
-                        }
-
-                        if (isSearching) {
-                            Box(modifier = Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
-                                CircularProgressIndicator(color = WarmAmber)
-                            }
-                        }
-
-                        searchError?.let { err ->
-                            Card(
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(14.dp),
-                                colors = CardDefaults.cardColors(containerColor = GlassSurface),
-                                border = BorderStroke(1.dp, ErrorRed)
-                            ) {
-                                Text(err, modifier = Modifier.padding(14.dp), color = ErrorRed)
-                            }
-                        }
-
-                        LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            items(results) { item ->
-                                if (item is SearchResultItem.Video) {
-                                    Card(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clickable {
-                                                PlaybackCoordinator.playVideo(item.summary)
-                                                isPlayerExpanded = true
-                                            },
-                                        shape = RoundedCornerShape(16.dp),
-                                        colors = CardDefaults.cardColors(containerColor = GlassSurface),
-                                        border = BorderStroke(1.dp, GlassBorder)
+                                MainTab.LIBRARY -> LibraryScreen(
+                                    onBack = { activeTab = MainTab.HOME },
+                                    onPlayVideo = { summary ->
+                                        PlaybackCoordinator.playVideo(summary)
+                                        isPlayerExpanded = true
+                                    }
+                                )
+                                MainTab.SEARCH -> {
+                                    Column(
+                                        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(12.dp)
                                     ) {
-                                        Row(
-                                            modifier = Modifier.padding(10.dp),
-                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            AsyncImage(
-                                                model = item.summary.thumbnailUrl,
-                                                contentDescription = item.summary.title,
-                                                contentScale = ContentScale.Crop,
-                                                modifier = Modifier.size(width = 112.dp, height = 64.dp).clip(RoundedCornerShape(10.dp))
+                                        Text("Search", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            OutlinedTextField(
+                                                value = query,
+                                                onValueChange = { query = it },
+                                                modifier = Modifier.weight(1f),
+                                                placeholder = { Text("Search YouTube...", color = TextSecondary) },
+                                                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = WarmAmber) },
+                                                singleLine = true,
+                                                shape = RoundedCornerShape(28.dp),
+                                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                                keyboardActions = KeyboardActions(onSearch = { runSearch() }),
+                                                colors = OutlinedTextFieldDefaults.colors(
+                                                    focusedBorderColor = WarmAmber,
+                                                    unfocusedBorderColor = GlassBorder,
+                                                    focusedContainerColor = GlassSurface,
+                                                    unfocusedContainerColor = GlassSurface,
+                                                    focusedTextColor = TextPrimary,
+                                                    unfocusedTextColor = TextPrimary
+                                                )
                                             )
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(item.summary.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                                Spacer(modifier = Modifier.height(4.dp))
-                                                Text("${item.summary.uploaderName} • ${formatDuration(item.summary.durationSeconds, item.summary.isLive)}", style = MaterialTheme.typography.bodySmall, color = TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                            }
                                             Button(
-                                                onClick = { PlaybackCoordinator.addToQueue(item.summary) },
-                                                colors = ButtonDefaults.buttonColors(containerColor = GlassSurface, contentColor = WarmAmber),
-                                                border = BorderStroke(1.dp, GlassBorder),
-                                                shape = RoundedCornerShape(12.dp),
-                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-                                            ) {
-                                                Text("+Q", style = MaterialTheme.typography.labelSmall)
+                                                onClick = { runSearch() },
+                                                shape = RoundedCornerShape(24.dp),
+                                                colors = ButtonDefaults.buttonColors(containerColor = WarmAmber, contentColor = OnWarmAmber),
+                                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
+                                            ) { Text("Go", fontWeight = FontWeight.Bold) }
+                                        }
+                                        if (isSearching) {
+                                            Box(modifier = Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+                                                CircularProgressIndicator(color = WarmAmber)
+                                            }
+                                        }
+                                        searchError?.let { err ->
+                                            Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = GlassSurface), border = BorderStroke(1.dp, ErrorRed)) {
+                                                Text(err, modifier = Modifier.padding(14.dp), color = ErrorRed)
+                                            }
+                                        }
+                                        LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                            items(results) { item ->
+                                                if (item is SearchResultItem.Video) {
+                                                    Card(
+                                                        modifier = Modifier.fillMaxWidth().clickable {
+                                                            PlaybackCoordinator.playVideo(item.summary)
+                                                            isPlayerExpanded = true
+                                                        },
+                                                        shape = RoundedCornerShape(16.dp),
+                                                        colors = CardDefaults.cardColors(containerColor = GlassSurface),
+                                                        border = BorderStroke(1.dp, GlassBorder)
+                                                    ) {
+                                                        Row(modifier = Modifier.padding(10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                            AsyncImage(model = item.summary.thumbnailUrl, contentDescription = item.summary.title, contentScale = ContentScale.Crop, modifier = Modifier.size(112.dp, 64.dp).clip(RoundedCornerShape(10.dp)))
+                                                            Column(modifier = Modifier.weight(1f)) {
+                                                                Text(item.summary.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                                                Spacer(modifier = Modifier.height(4.dp))
+                                                                Text(item.summary.uploaderName, style = MaterialTheme.typography.bodySmall, color = TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                            }
+                                                            Button(
+                                                                onClick = { PlaybackCoordinator.addToQueue(item.summary) },
+                                                                colors = ButtonDefaults.buttonColors(containerColor = GlassSurface, contentColor = WarmAmber),
+                                                                border = BorderStroke(1.dp, GlassBorder),
+                                                                shape = RoundedCornerShape(12.dp),
+                                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                                                            ) { Text("+Q", style = MaterialTheme.typography.labelSmall) }
+                                                        }
+                                                    }
+                                                }
                                             }
                                         }
                                     }
                                 }
+                                MainTab.SETTINGS -> SettingsScreen(
+                                    onOpenAbout = { showAbout = true },
+                                    onOpenBackup = { activeTab = MainTab.LIBRARY }
+                                )
                             }
                         }
 
+                        // Persistent Mini-Player above Bottom Nav Dock
                         playerState.currentItem?.let { active ->
                             Card(
-                                modifier = Modifier.fillMaxWidth().clickable { isPlayerExpanded = true },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                                    .clickable { isPlayerExpanded = true },
                                 shape = RoundedCornerShape(18.dp),
                                 colors = CardDefaults.cardColors(containerColor = GlassSurface),
                                 border = BorderStroke(1.dp, WarmAmber)
@@ -418,20 +429,13 @@ private fun PrivateTubeRoot(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
-                                        AsyncImage(
-                                            model = active.thumbnailUrl,
-                                            contentDescription = active.title,
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier.size(44.dp).clip(RoundedCornerShape(10.dp))
-                                        )
+                                        AsyncImage(model = active.thumbnailUrl, contentDescription = active.title, contentScale = ContentScale.Crop, modifier = Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)))
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(active.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                                             Text("${active.uploaderName} • ${if (playerState.playbackMode == PlaybackMode.AUDIO) "Audio" else "Video"}", maxLines = 1, style = MaterialTheme.typography.labelSmall, color = TextSecondary)
                                         }
-                                        IconButton(onClick = {
-                                            if (player?.isPlaying == true) player.pause() else player?.play()
-                                        }) {
-                                            Icon(imageVector = if (playerState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, contentDescription = "Play or Pause", tint = WarmAmber)
+                                        IconButton(onClick = { if (player?.isPlaying == true) player.pause() else player?.play() }) {
+                                            Icon(if (playerState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, contentDescription = "Play/Pause", tint = WarmAmber)
                                         }
                                         if (playerState.hasNext) {
                                             IconButton(onClick = { PlaybackCoordinator.skipNext() }) {
@@ -441,27 +445,43 @@ private fun PrivateTubeRoot(
                                     }
                                     if (playerState.durationMs > 0L && !playerState.isLive) {
                                         val progress = (playerState.positionMs.toFloat() / playerState.durationMs.toFloat()).coerceIn(0f, 1f)
-                                        LinearProgressIndicator(
-                                            progress = { progress },
-                                            modifier = Modifier.fillMaxWidth().height(2.dp),
-                                            color = WarmAmber,
-                                            trackColor = GlassBorder
-                                        )
+                                        LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().height(2.dp), color = WarmAmber, trackColor = GlassBorder)
                                     }
                                 }
+                            }
+                        }
+
+                        // 4-Icon Bottom Navigation Dock (Design 1 & Design 3)
+                        NavigationBar(containerColor = GlassSurface, contentColor = TextPrimary) {
+                            val tabs = listOf(
+                                MainTab.HOME to Icons.Default.Home,
+                                MainTab.LIBRARY to Icons.Default.Bookmarks,
+                                MainTab.SEARCH to Icons.Default.Search,
+                                MainTab.SETTINGS to Icons.Default.Settings
+                            )
+                            tabs.forEach { (tab, icon) ->
+                                NavigationBarItem(
+                                    selected = activeTab == tab,
+                                    onClick = { activeTab = tab },
+                                    icon = { Icon(icon, contentDescription = tab.label) },
+                                    label = { Text(tab.label) },
+                                    colors = NavigationBarItemDefaults.colors(
+                                        selectedIconColor = OnWarmAmber,
+                                        selectedTextColor = WarmAmber,
+                                        indicatorColor = WarmAmber,
+                                        unselectedIconColor = TextSecondary,
+                                        unselectedTextColor = TextSecondary
+                                    )
+                                )
                             }
                         }
                     }
                 }
             }
+
+            if (showWelcome && !isInPipMode) {
+                WelcomeOverlay(onFinished = { showWelcome = false })
+            }
         }
     }
-}
-
-private fun formatDuration(seconds: Long, isLive: Boolean): String {
-    if (isLive) return "LIVE"
-    if (seconds <= 0) return "--:--"
-    val mins = seconds / 60
-    val secs = seconds % 60
-    return "%d:%02d".format(mins, secs)
 }
