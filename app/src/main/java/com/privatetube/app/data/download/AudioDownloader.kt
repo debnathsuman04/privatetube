@@ -7,6 +7,11 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 
+/**
+ * Downloads YouTube media streams using 2 MB HTTP Range chunks to avoid
+ * YouTube's aggressive single-GET throttling and HTTP 403 disconnects,
+ * falling back transparently to a standard GET if the server returns 200 OK.
+ */
 class AudioDownloader(
     private val client: OkHttpClient = FastHttpClient.shared
 ) {
@@ -16,44 +21,91 @@ class AudioDownloader(
         isCancelled: () -> Boolean,
         onProgress: (Int) -> Unit
     ) {
-        val req = Request.Builder()
-            .url(url)
-            .header("User-Agent", FastHttpClient.USER_AGENT)
-            .header("Origin", "https://www.youtube.com")
-            .header("Referer", "https://www.youtube.com/")
-            .get()
-            .build()
-
         try {
-            client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) {
-                    throw IOException("HTTP ${resp.code} while downloading media")
-                }
-                val body = resp.body ?: throw IOException("Empty media body")
-                val total = body.contentLength()
-                var downloaded = 0L
+            FileOutputStream(destFile).use { out ->
+                var startByte = 0L
+                var totalLength = -1L
                 val buf = ByteArray(16 * 1024)
+                var lastReportedPct = -1
 
-                FileOutputStream(destFile).use { out ->
-                    body.byteStream().use { input ->
-                        while (true) {
-                            if (isCancelled()) {
-                                throw InterruptedException("Download cancelled")
+                while (true) {
+                    if (isCancelled()) throw InterruptedException("Download cancelled")
+                    val endByte = if (totalLength > 0L) {
+                        minOf(startByte + CHUNK_SIZE_BYTES - 1L, totalLength - 1L)
+                    } else {
+                        startByte + CHUNK_SIZE_BYTES - 1L
+                    }
+
+                    val req = Request.Builder()
+                        .url(url)
+                        .header("User-Agent", FastHttpClient.USER_AGENT)
+                        .header("Origin", "https://www.youtube.com")
+                        .header("Referer", "https://www.youtube.com/")
+                        .header("Range", "bytes=$startByte-$endByte")
+                        .get()
+                        .build()
+
+                    var chunkBytes = 0L
+                    var serverReturnedFullBody = false
+
+                    client.newCall(req).execute().use { resp ->
+                        if (!resp.isSuccessful) {
+                            throw IOException("HTTP ${resp.code} while downloading media")
+                        }
+                        if (resp.code == 200) {
+                            serverReturnedFullBody = true
+                            val len = resp.body.contentLength()
+                            if (len > 0L) totalLength = len
+                        } else if (resp.code == 206) {
+                            parseTotalFromContentRange(resp.header("Content-Range"))?.let { total ->
+                                totalLength = total
                             }
-                            val read = input.read(buf)
-                            if (read < 0) break
-                            out.write(buf, 0, read)
-                            downloaded += read
-                            if (total > 0L) {
-                                onProgress(((downloaded * 100L) / total).toInt().coerceIn(0, 100))
+                        }
+
+                        val body = resp.body
+                        body.byteStream().use { input ->
+                            while (true) {
+                                if (isCancelled()) throw InterruptedException("Download cancelled")
+                                val read = input.read(buf)
+                                if (read < 0) break
+                                out.write(buf, 0, read)
+                                chunkBytes += read
+                                val written = startByte + chunkBytes
+                                if (totalLength > 0L) {
+                                    val pct = ((written * 100L) / totalLength).toInt().coerceIn(0, 100)
+                                    if (pct != lastReportedPct) {
+                                        lastReportedPct = pct
+                                        onProgress(pct)
+                                    }
+                                }
                             }
                         }
                     }
+
+                    startByte += chunkBytes
+                    if (serverReturnedFullBody || chunkBytes == 0L) break
+                    if (totalLength > 0L && startByte >= totalLength) break
                 }
+
+                if (destFile.length() == 0L) {
+                    throw IOException("Downloaded file was empty")
+                }
+                onProgress(100)
             }
         } catch (t: Throwable) {
             if (destFile.exists()) destFile.delete()
             throw t
         }
+    }
+
+    private fun parseTotalFromContentRange(header: String?): Long? {
+        if (header.isNullOrBlank()) return null
+        val slash = header.lastIndexOf('/')
+        if (slash < 0 || slash >= header.lastIndex) return null
+        return header.substring(slash + 1).trim().toLongOrNull()
+    }
+
+    companion object {
+        private const val CHUNK_SIZE_BYTES = 2L * 1024L * 1024L
     }
 }

@@ -309,6 +309,16 @@ class PlaybackService : MediaSessionService(), PlaybackCoordinator.ServiceCallba
         }
     }
 
+    override fun toggleShuffle() {
+        queueManager.toggleShuffle()
+        syncQueueToUi()
+    }
+
+    override fun cycleRepeatMode() {
+        queueManager.cycleRepeatMode()
+        syncQueueToUi()
+    }
+
     override fun setMaxResolution(height: Int) {
         serviceScope.launch { preferences.setMaxResolution(height) }
         val details = currentDetails
@@ -570,7 +580,13 @@ class PlaybackService : MediaSessionService(), PlaybackCoordinator.ServiceCallba
     private fun syncCoordinatorState() {
         val qs = queueManager.currentState()
         PlaybackCoordinator.updateState {
-            it.copy(queue = qs.items, currentIndex = qs.currentIndex, playbackMode = qs.playbackMode)
+            it.copy(
+                queue = qs.items,
+                currentIndex = qs.currentIndex,
+                playbackMode = qs.playbackMode,
+                isShuffleEnabled = qs.isShuffleEnabled,
+                repeatMode = qs.repeatMode
+            )
         }
     }
 
@@ -597,7 +613,14 @@ class PlaybackService : MediaSessionService(), PlaybackCoordinator.ServiceCallba
         override fun onPlaybackStateChanged(playbackState: Int) {
             if (playbackState == Player.STATE_ENDED) {
                 persistCurrentWatchPosition(0L)
-                if (queueManager.currentState().hasNext) skipNext()
+                val qs = queueManager.currentState()
+                when {
+                    qs.repeatMode == RepeatMode.ONE -> {
+                        exoPlayer.seekTo(0L)
+                        exoPlayer.play()
+                    }
+                    qs.hasNext -> skipNext()
+                }
             }
         }
 

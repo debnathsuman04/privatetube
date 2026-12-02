@@ -2,6 +2,7 @@ package com.privatetube.app.ui.home
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -31,8 +32,6 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -53,9 +52,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -63,329 +62,421 @@ import coil3.compose.AsyncImage
 import com.privatetube.app.data.download.DownloadManager
 import com.privatetube.app.data.extractor.FeedAggregator
 import com.privatetube.app.data.extractor.NetworkMeterHelper
+import com.privatetube.app.data.extractor.YouTubeRepository
 import com.privatetube.app.data.local.PrivateTubeDatabase
 import com.privatetube.app.data.local.RoomLocalLibraryStore
 import com.privatetube.app.data.preferences.AppSettingsState
 import com.privatetube.app.data.preferences.PlaybackPreferences
+import com.privatetube.app.domain.model.ExtractorResult
+import com.privatetube.app.domain.model.SearchResultItem
 import com.privatetube.app.domain.model.VideoSummary
 import com.privatetube.app.ui.splash.timeGreeting
-import com.privatetube.app.ui.theme.ErrorRed
-import com.privatetube.app.ui.theme.GlassBorder
-import com.privatetube.app.ui.theme.GlassSurface
-import com.privatetube.app.ui.theme.OnWarmAmber
-import com.privatetube.app.ui.theme.TextPrimary
-import com.privatetube.app.ui.theme.TextSecondary
-import com.privatetube.app.ui.theme.WarmAmber
+import com.privatetube.app.ui.theme.AmbientMoodArtwork
+import com.privatetube.app.ui.theme.DynamicAtmosphericBackdrop
+import com.privatetube.app.ui.theme.LocalAmbientPalette
 import kotlinx.coroutines.launch
 
-enum class HomeSection(val label: String) {
+private enum class HomeSection(val label: String) {
     TRENDING("Trending"),
     SUBSCRIPTIONS("Subscriptions"),
-    WATCH_HISTORY("Watch History"),
-    SAVED_FOR_LATER("Saved for Later"),
+    HISTORY("Watch History"),
+    SAVED("Saved for Later"),
     DOWNLOADS("Downloads")
 }
 
+private data class AmbientCategory(val label: String, val query: String)
+
+private val AmbientCategories = listOf(
+    AmbientCategory("Walk", "ambient walking nature peaceful music"),
+    AmbientCategory("Sleep", "deep sleep rain ambient soundscape"),
+    AmbientCategory("Meditate", "mindfulness meditation calm ambient"),
+    AmbientCategory("Relax", "relaxing forest acoustic ambient music"),
+    AmbientCategory("Read", "quiet study reading lo-fi ambient")
+)
+
 @Composable
 fun HomeScreen(
+    activeBackdropArtworkUrl: String?,
+    onActiveArtworkDetected: (String?) -> Unit,
     onOpenSearch: () -> Unit,
+    onSearchMood: (String) -> Unit,
     onPlayVideo: (VideoSummary) -> Unit,
     onPlayOffline: (uri: String, title: String, uploader: String, thumb: String?, isAudio: Boolean) -> Unit,
     onRequestDownload: (VideoSummary, String) -> Unit
 ) {
+    val palette = LocalAmbientPalette.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val store = remember { RoomLocalLibraryStore.getInstance(context) }
     val downloadDao = remember { PrivateTubeDatabase.getInstance(context).downloadDao() }
     val downloadManager = remember { DownloadManager(context) }
     val prefs = remember { PlaybackPreferences(context) }
-
     val settings by prefs.settingsFlow.collectAsState(initial = AppSettingsState())
+
     val history by store.observeHistory().collectAsState(initial = emptyList())
     val subscriptions by store.observeSubscriptions().collectAsState(initial = emptyList())
     val playlists by store.observePlaylists().collectAsState(initial = emptyList())
     val downloads by downloadDao.observeAll().collectAsState(initial = emptyList())
 
-    val savedPlaylist = playlists.firstOrNull { it.name.equals("Saved for Later", ignoreCase = true) }
+    val savedPlaylist = playlists.firstOrNull {
+        it.name.equals("Watch Later", ignoreCase = true) ||
+            it.name.equals("Saved for Later", ignoreCase = true)
+    } ?: playlists.firstOrNull()
     val savedItems by remember(savedPlaylist?.id) {
         if (savedPlaylist != null) store.observePlaylistItems(savedPlaylist.id)
         else kotlinx.coroutines.flow.flowOf(emptyList())
     }.collectAsState(initial = emptyList())
 
     var selectedSection by remember { mutableStateOf(HomeSection.TRENDING) }
-    var trendingVideos by remember { mutableStateOf<List<VideoSummary>>(emptyList()) }
-    var subVideos by remember { mutableStateOf<List<VideoSummary>>(emptyList()) }
+    var trendingItems by remember { mutableStateOf<List<VideoSummary>>(emptyList()) }
+    var subscriptionFeed by remember { mutableStateOf<List<VideoSummary>>(emptyList()) }
     var isLoadingFeed by remember { mutableStateOf(false) }
-    var deferredByDataSaver by remember { mutableStateOf(false) }
+    var feedMessage by remember { mutableStateOf<String?>(null) }
 
-    fun loadFeeds(force: Boolean) {
-        val metered = NetworkMeterHelper.isMetered(context)
-        if (!force && settings.dataSaverEnabled && metered) {
-            deferredByDataSaver = true
-            return
-        }
-        deferredByDataSaver = false
+    fun loadTrending(force: Boolean = false) {
         scope.launch {
+            if (!force && settings.dataSaverEnabled && NetworkMeterHelper.isMetered(context)) {
+                feedMessage = "Data Saver paused auto-refresh on mobile data. Tap Refresh to load."
+                return@launch
+            }
             isLoadingFeed = true
-            when (selectedSection) {
-                HomeSection.TRENDING -> {
-                    trendingVideos = FeedAggregator.shared.loadTrending(settings.hideShorts, force)
+            feedMessage = null
+            when (val res = YouTubeRepository.shared.search("ambient nature peaceful music")) {
+                is ExtractorResult.Success -> {
+                    trendingItems = res.data.filterIsInstance<SearchResultItem.Video>().map { it.summary }.take(12)
                 }
-                HomeSection.SUBSCRIPTIONS -> {
-                    subVideos = FeedAggregator.shared.loadSubscriptionsFeed(
-                        subscriptions.map { it.channelUrl },
-                        settings.hideShorts,
-                        force
-                    )
-                }
-                else -> Unit
+                is ExtractorResult.Error -> feedMessage = res.error.userMessage
             }
             isLoadingFeed = false
         }
     }
 
-    LaunchedEffect(selectedSection, subscriptions.size, settings.hideShorts, settings.dataSaverEnabled) {
-        if (selectedSection == HomeSection.TRENDING || selectedSection == HomeSection.SUBSCRIPTIONS) {
-            loadFeeds(force = false)
+    fun loadSubscriptionsFeed(force: Boolean = false) {
+        scope.launch {
+            if (subscriptions.isEmpty()) {
+                subscriptionFeed = emptyList()
+                return@launch
+            }
+            if (!force && settings.dataSaverEnabled && NetworkMeterHelper.isMetered(context)) {
+                feedMessage = "Data Saver paused auto-refresh on mobile data. Tap Refresh to load."
+                return@launch
+            }
+            isLoadingFeed = true
+            feedMessage = null
+            val aggregator = FeedAggregator()
+            val urls = subscriptions.map { it.channelUrl }
+            val result = aggregator.fetchFeed(urls, filterShorts = true)
+            subscriptionFeed = result.items
+            if (result.items.isEmpty() && result.failedChannels > 0) {
+                feedMessage = "Could not load channel feeds right now. Tap Refresh to retry."
+            }
+            isLoadingFeed = false
         }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        // Greeting Header (Design 1)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column {
-                Text(timeGreeting(), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                Text("PrivateTube", style = MaterialTheme.typography.labelMedium, color = WarmAmber)
-            }
-            IconButton(onClick = { loadFeeds(force = true) }) {
-                Icon(Icons.Default.Refresh, contentDescription = "Refresh", tint = WarmAmber)
+    LaunchedEffect(selectedSection, subscriptions.size) {
+        when (selectedSection) {
+            HomeSection.TRENDING -> if (trendingItems.isEmpty()) loadTrending(force = false)
+            HomeSection.SUBSCRIPTIONS -> if (subscriptionFeed.isEmpty()) loadSubscriptionsFeed(force = false)
+            else -> feedMessage = null
+        }
+    }
+
+    val featuredCards: List<VideoSummary> = remember(subscriptionFeed, trendingItems, history) {
+        when {
+            subscriptionFeed.isNotEmpty() -> subscriptionFeed.take(8)
+            trendingItems.isNotEmpty() -> trendingItems.take(8)
+            else -> history.take(8).map {
+                VideoSummary(it.videoUrl, it.title, it.uploaderName, null, it.thumbnailUrl, it.durationSeconds, 0L, false)
             }
         }
+    }
 
-        // Top Rounded Search Pill (Design 2)
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(28.dp))
-                .clickable { onOpenSearch() },
-            shape = RoundedCornerShape(28.dp),
-            color = GlassSurface,
-            border = BorderStroke(1.dp, GlassBorder)
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 13.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Icon(Icons.Default.Search, contentDescription = "Search", tint = WarmAmber)
-                Text("Search YouTube videos, music, stories...", color = TextSecondary, style = MaterialTheme.typography.bodyMedium)
-            }
-        }
+    // Priority 2: Report visible screen artwork so theme adapts even when no music is playing
+    val visibleScreenArt = featuredCards.firstOrNull { !it.thumbnailUrl.isNullOrBlank() }?.thumbnailUrl
+    LaunchedEffect(visibleScreenArt) {
+        onActiveArtworkDetected(visibleScreenArt)
+    }
 
-        // Startup Section Chips (Design 3 Warm Amber active pill)
-        Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+    Box(modifier = Modifier.fillMaxSize().background(palette.background)) {
+        DynamicAtmosphericBackdrop(
+            artworkUrl = activeBackdropArtworkUrl ?: visibleScreenArt,
+            modifier = Modifier.fillMaxSize()
+        )
+
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
-            HomeSection.entries.forEach { section ->
-                val active = section == selectedSection
-                AssistChip(
-                    onClick = { selectedSection = section },
-                    label = {
+            // Greeting Header + Subtle Search Trigger
+            item {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 20.dp, end = 20.dp, top = 22.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = section.label,
-                            color = if (active) OnWarmAmber else TextPrimary,
-                            fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
-                            maxLines = 1
+                            text = timeGreeting(),
+                            style = MaterialTheme.typography.headlineLarge,
+                            fontWeight = FontWeight.Medium,
+                            color = palette.primaryText
                         )
-                    },
-                    colors = AssistChipDefaults.assistChipColors(
-                        containerColor = if (active) WarmAmber else GlassSurface
-                    ),
-                    border = BorderStroke(1.dp, if (active) WarmAmber else GlassBorder)
-                )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "Try to be a rainbow in someone's cloud",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = palette.secondaryText
+                        )
+                    }
+                    Surface(
+                        modifier = Modifier
+                            .size(42.dp)
+                            .clip(CircleShape)
+                            .clickable(onClick = onOpenSearch),
+                        shape = CircleShape,
+                        color = palette.glassOverlay,
+                        border = BorderStroke(1.dp, palette.glassBorder)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(Icons.Default.Search, contentDescription = "Search", tint = palette.primaryText, modifier = Modifier.size(20.dp))
+                        }
+                    }
+                }
             }
-        }
 
-        // Last Listened / Continue Watching Strip (Design 1 + Design 2 frosted play pill)
-        if (history.isNotEmpty() && selectedSection == HomeSection.TRENDING) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Last listened", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    items(history.take(8), key = { it.videoUrl }) { h ->
-                        val summary = VideoSummary(
-                            url = h.videoUrl,
-                            title = h.title,
-                            uploaderName = h.uploaderName,
-                            uploaderUrl = h.uploaderUrl,
-                            thumbnailUrl = h.thumbnailUrl,
-                            durationSeconds = h.durationSeconds,
-                            viewCount = 0L,
-                            isLive = false
+            // "New release" Horizontally Scrollable Frosted Cards
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "New release",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Medium,
+                            color = palette.primaryText
                         )
-                        Box(
-                            modifier = Modifier
-                                .width(164.dp)
-                                .height(112.dp)
-                                .clip(RoundedCornerShape(16.dp))
-                                .clickable { onPlayVideo(summary) }
+                        if (isLoadingFeed) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = palette.primaryAccent)
+                        }
+                    }
+
+                    if (featuredCards.isEmpty()) {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+                            shape = RoundedCornerShape(18.dp),
+                            color = palette.glassOverlay,
+                            border = BorderStroke(1.dp, palette.glassBorder)
                         ) {
-                            AsyncImage(
-                                model = h.thumbnailUrl,
-                                contentDescription = h.title,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
+                            Text(
+                                text = "Search or tap an ambience below to begin listening.",
+                                modifier = Modifier.padding(18.dp),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = palette.secondaryText
                             )
-                            Surface(
-                                modifier = Modifier
-                                    .align(Alignment.BottomCenter)
-                                    .fillMaxWidth()
-                                    .padding(6.dp),
-                                shape = RoundedCornerShape(12.dp),
-                                color = Color(0xCC101010),
-                                border = BorderStroke(1.dp, GlassBorder)
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(h.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
-                                        Text(h.uploaderName, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall, color = TextSecondary)
-                                    }
-                                    Box(
-                                        modifier = Modifier.size(24.dp).background(WarmAmber, CircleShape),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(Icons.Default.PlayArrow, contentDescription = null, tint = OnWarmAmber, modifier = Modifier.size(16.dp))
-                                    }
-                                }
+                        }
+                    } else {
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 20.dp),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            items(featuredCards, key = { it.url }) { item ->
+                                FrostedReleaseCard(video = item, onPlay = { onPlayVideo(item) })
                             }
                         }
                     }
                 }
             }
-        }
 
-        if (deferredByDataSaver) {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(14.dp),
-                colors = CardDefaults.cardColors(containerColor = GlassSurface),
-                border = BorderStroke(1.dp, WarmAmber)
-            ) {
-                Row(
-                    modifier = Modifier.padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text("Data Saver paused feed refresh on metered network.", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = TextSecondary)
-                    Button(
-                        onClick = { loadFeeds(force = true) },
-                        colors = ButtonDefaults.buttonColors(containerColor = WarmAmber, contentColor = OnWarmAmber),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
-                    ) { Text("Load", style = MaterialTheme.typography.labelSmall) }
+            // "Ambience for..." Mood Cards
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        text = "Ambience for...",
+                        modifier = Modifier.padding(horizontal = 20.dp),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Medium,
+                        color = palette.primaryText
+                    )
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 20.dp),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        items(AmbientCategories) { cat ->
+                            Column(
+                                modifier = Modifier
+                                    .width(86.dp)
+                                    .clickable { onSearchMood(cat.query) },
+                                horizontalAlignment = Alignment.Start
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(86.dp)
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .border(1.dp, palette.glassBorder, RoundedCornerShape(16.dp))
+                                ) {
+                                    AmbientMoodArtwork(moodKey = cat.label, modifier = Modifier.fillMaxSize())
+                                }
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = cat.label,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = palette.primaryText,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
                 }
             }
-        }
 
-        if (isLoadingFeed) {
-            Box(modifier = Modifier.fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = WarmAmber)
+            // Section Filter Pills
+            item {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    HomeSection.entries.forEach { section ->
+                        val selected = selectedSection == section
+                        AssistChip(
+                            onClick = { selectedSection = section },
+                            label = {
+                                Text(
+                                    text = section.label,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                                )
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            colors = AssistChipDefaults.assistChipColors(
+                                containerColor = if (selected) palette.controlHighlight else palette.glassOverlay,
+                                labelColor = if (selected) palette.primaryText else palette.secondaryText
+                            ),
+                            border = BorderStroke(1.dp, if (selected) palette.primaryAccent else palette.glassBorder)
+                        )
+                    }
+                    if (selectedSection == HomeSection.TRENDING || selectedSection == HomeSection.SUBSCRIPTIONS) {
+                        IconButton(onClick = {
+                            if (selectedSection == HomeSection.TRENDING) loadTrending(force = true)
+                            else loadSubscriptionsFeed(force = true)
+                        }) {
+                            Icon(Icons.Default.Refresh, contentDescription = "Refresh", tint = palette.primaryText)
+                        }
+                    }
+                }
             }
-        }
 
-        LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (feedMessage != null) {
+                item {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        color = palette.glassOverlay,
+                        border = BorderStroke(1.dp, palette.glassBorder)
+                    ) {
+                        Text(feedMessage ?: "", modifier = Modifier.padding(14.dp), style = MaterialTheme.typography.bodySmall, color = palette.secondaryText)
+                    }
+                }
+            }
+
             when (selectedSection) {
                 HomeSection.TRENDING -> {
-                    items(trendingVideos, key = { it.url }) { v ->
-                        FeedVideoCard(v, onPlay = { onPlayVideo(v) }, onDownload = { onRequestDownload(v, "AUDIO") })
+                    items(trendingItems, key = { "tr_${it.url}" }) { video ->
+                        AmbientTrackRow(video = video, onPlay = { onPlayVideo(video) }, onDownload = { onRequestDownload(video, "AUDIO") })
                     }
                 }
                 HomeSection.SUBSCRIPTIONS -> {
                     if (subscriptions.isEmpty()) {
-                        item {
-                            Text("No subscriptions yet. Subscribe to channels from the player or import a NewPipe backup in Library.", color = TextSecondary)
-                        }
+                        item { EmptyAmbientHint("Subscribe to channels in the player to see their calm releases here.") }
                     } else {
-                        items(subVideos, key = { it.url }) { v ->
-                            FeedVideoCard(v, onPlay = { onPlayVideo(v) }, onDownload = { onRequestDownload(v, "AUDIO") })
+                        items(subscriptionFeed, key = { "sub_${it.url}" }) { video ->
+                            AmbientTrackRow(video = video, onPlay = { onPlayVideo(video) }, onDownload = { onRequestDownload(video, "AUDIO") })
                         }
                     }
                 }
-                HomeSection.WATCH_HISTORY -> {
+                HomeSection.HISTORY -> {
                     if (history.isEmpty()) {
-                        item { Text("Your watch history will appear here once you play a video.", color = TextSecondary) }
+                        item { EmptyAmbientHint("Your recently listened tracks will appear here.") }
                     } else {
-                        items(history, key = { it.videoUrl }) { h ->
-                            val summary = VideoSummary(h.videoUrl, h.title, h.uploaderName, h.uploaderUrl, h.thumbnailUrl, h.durationSeconds, 0L, false)
-                            FeedVideoCard(summary, onPlay = { onPlayVideo(summary) }, onDownload = { onRequestDownload(summary, "AUDIO") })
+                        items(history.take(20), key = { "hist_${it.videoUrl}" }) { h ->
+                            val v = VideoSummary(h.videoUrl, h.title, h.uploaderName, null, h.thumbnailUrl, h.durationSeconds, 0L, false)
+                            AmbientTrackRow(video = v, onPlay = { onPlayVideo(v) }, onDownload = { onRequestDownload(v, "AUDIO") })
                         }
                     }
                 }
-                HomeSection.SAVED_FOR_LATER -> {
+                HomeSection.SAVED -> {
                     if (savedItems.isEmpty()) {
-                        item { Text("No videos saved for later yet. Tap Save inside the player to add to 'Saved for Later'.", color = TextSecondary) }
+                        item { EmptyAmbientHint("Save tracks to a playlist from the player to keep them here.") }
                     } else {
-                        items(savedItems, key = { it.rowId }) { item ->
-                            val summary = VideoSummary(item.videoUrl, item.title, item.uploaderName, null, item.thumbnailUrl, item.durationSeconds, 0L, false)
-                            FeedVideoCard(summary, onPlay = { onPlayVideo(summary) }, onDownload = { onRequestDownload(summary, "AUDIO") })
+                        items(savedItems, key = { "sav_${it.videoUrl}" }) { item ->
+                            val v = VideoSummary(item.videoUrl, item.title, item.uploaderName, null, item.thumbnailUrl, item.durationSeconds, 0L, false)
+                            AmbientTrackRow(video = v, onPlay = { onPlayVideo(v) }, onDownload = { onRequestDownload(v, "AUDIO") })
                         }
                     }
                 }
                 HomeSection.DOWNLOADS -> {
                     if (downloads.isEmpty()) {
-                        item { Text("No downloads yet. Tap the download icon on any video or inside the player to save offline.", color = TextSecondary) }
+                        item { EmptyAmbientHint("Offline audio & video downloads will appear here. Saved to Download/PrivateTube/.") }
                     } else {
                         items(downloads, key = { it.downloadId }) { dl ->
                             Card(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable(enabled = dl.status == "COMPLETED" && dl.fileUri != null) {
-                                        dl.fileUri?.let { uri ->
+                                    .padding(horizontal = 20.dp)
+                                    .clickable(enabled = dl.status == "COMPLETED" && dl.outputUri != null) {
+                                        dl.outputUri?.let { uri ->
                                             onPlayOffline(uri, dl.title, dl.uploaderName, dl.thumbnailUrl, dl.mediaType == "AUDIO")
                                         }
                                     },
                                 shape = RoundedCornerShape(16.dp),
-                                colors = CardDefaults.cardColors(containerColor = GlassSurface),
-                                border = BorderStroke(1.dp, if (dl.status == "COMPLETED") WarmAmber else GlassBorder)
+                                colors = CardDefaults.cardColors(containerColor = palette.cardBackground.copy(alpha = 0.88f)),
+                                border = BorderStroke(1.dp, palette.glassBorder)
                             ) {
-                                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                        AsyncImage(
+                                            model = dl.thumbnailUrl,
+                                            contentDescription = dl.title,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.size(64.dp, 46.dp).clip(RoundedCornerShape(10.dp))
+                                        )
                                         Column(modifier = Modifier.weight(1f)) {
-                                            Text(dl.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                                            Text(
-                                                text = "${dl.qualityLabel} • ${dl.status}",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = if (dl.status == "FAILED") ErrorRed else TextSecondary
-                                            )
+                                            Text(dl.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = palette.primaryText)
+                                            val statusLine = when (dl.status) {
+                                                "RUNNING" -> "${dl.mediaType} • Downloading ${dl.progressPercent}%"
+                                                "QUEUED" -> "${dl.mediaType} • Queued (waiting for network)"
+                                                "COMPLETED" -> "${dl.mediaType} • Ready offline"
+                                                "FAILED" -> "${dl.mediaType} • Failed: ${dl.errorMessage ?: "error"}"
+                                                else -> "${dl.mediaType} • ${dl.status}"
+                                            }
+                                            Text(statusLine, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall, color = if (dl.status == "FAILED") palette.error else palette.secondaryText)
                                         }
-                                        if (dl.status == "QUEUED" || dl.status == "RUNNING") {
+                                        if (dl.status == "RUNNING" || dl.status == "QUEUED") {
                                             IconButton(onClick = { scope.launch { downloadManager.cancelDownload(dl.downloadId) } }) {
-                                                Icon(Icons.Default.Close, contentDescription = "Cancel", tint = ErrorRed)
+                                                Icon(Icons.Default.Close, contentDescription = "Cancel", tint = palette.secondaryText)
                                             }
                                         } else {
                                             IconButton(onClick = { scope.launch { downloadManager.deleteRecord(dl.downloadId) } }) {
-                                                Icon(Icons.Default.Delete, contentDescription = "Remove", tint = TextSecondary)
+                                                Icon(Icons.Default.Delete, contentDescription = "Remove", tint = palette.secondaryText)
                                             }
                                         }
                                     }
-                                    if (dl.status == "RUNNING") {
+                                    if (dl.status == "RUNNING" || dl.status == "QUEUED") {
                                         LinearProgressIndicator(
                                             progress = { (dl.progressPercent / 100f).coerceIn(0f, 1f) },
-                                            modifier = Modifier.fillMaxWidth().height(3.dp),
-                                            color = WarmAmber,
-                                            trackColor = GlassBorder
+                                            modifier = Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)),
+                                            color = palette.progressBar,
+                                            trackColor = palette.glassBorder
                                         )
                                     }
                                 }
@@ -399,36 +490,112 @@ fun HomeScreen(
 }
 
 @Composable
-private fun FeedVideoCard(
-    video: VideoSummary,
-    onPlay: () -> Unit,
-    onDownload: () -> Unit
-) {
-    Card(
-        modifier = Modifier.fillMaxWidth().clickable { onPlay() },
+private fun FrostedReleaseCard(video: VideoSummary, onPlay: () -> Unit) {
+    val palette = LocalAmbientPalette.current
+    Surface(
+        modifier = Modifier.width(292.dp).clickable(onClick = onPlay),
+        shape = RoundedCornerShape(18.dp),
+        color = palette.glassOverlay,
+        border = BorderStroke(1.dp, palette.glassBorder)
+    ) {
+        Row(
+            modifier = Modifier.padding(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = video.title,
+                    style = MaterialTheme.typography.titleMedium.copy(fontFamily = FontFamily.Serif),
+                    color = palette.primaryText,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (video.durationSeconds > 0L) {
+                    Text(formatMinutes(video.durationSeconds), style = MaterialTheme.typography.labelSmall, color = palette.secondaryText)
+                }
+                Text(
+                    text = video.uploaderName,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.secondaryText.copy(alpha = 0.85f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Box(
+                modifier = Modifier.size(96.dp).clip(RoundedCornerShape(14.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                AsyncImage(model = video.thumbnailUrl, contentDescription = video.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(palette.background.copy(alpha = 0.56f))
+                        .border(1.dp, palette.primaryText.copy(alpha = 0.45f), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Default.PlayArrow, contentDescription = "Play", tint = palette.primaryText, modifier = Modifier.size(20.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AmbientTrackRow(video: VideoSummary, onPlay: () -> Unit, onDownload: () -> Unit) {
+    val palette = LocalAmbientPalette.current
+    Surface(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).clickable(onClick = onPlay),
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = GlassSurface),
-        border = BorderStroke(1.dp, GlassBorder)
+        color = palette.cardBackground.copy(alpha = 0.84f),
+        border = BorderStroke(1.dp, palette.glassBorder)
     ) {
         Row(
             modifier = Modifier.padding(10.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            AsyncImage(
-                model = video.thumbnailUrl,
-                contentDescription = video.title,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.size(width = 112.dp, height = 64.dp).clip(RoundedCornerShape(10.dp))
-            )
+            AsyncImage(model = video.thumbnailUrl, contentDescription = video.title, contentScale = ContentScale.Crop, modifier = Modifier.size(64.dp, 48.dp).clip(RoundedCornerShape(10.dp)))
             Column(modifier = Modifier.weight(1f)) {
-                Text(video.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(video.uploaderName, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                Text(video.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = palette.primaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = buildString {
+                        append(video.uploaderName)
+                        if (video.durationSeconds > 0L) {
+                            append(" • ")
+                            append(formatMinutes(video.durationSeconds))
+                        }
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.secondaryText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
             IconButton(onClick = onDownload) {
-                Icon(Icons.Default.Download, contentDescription = "Download", tint = WarmAmber)
+                Icon(Icons.Default.Download, contentDescription = "Download audio", tint = palette.secondaryText, modifier = Modifier.size(20.dp))
             }
         }
     }
+}
+
+@Composable
+private fun EmptyAmbientHint(message: String) {
+    val palette = LocalAmbientPalette.current
+    Surface(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+        shape = RoundedCornerShape(16.dp),
+        color = palette.glassOverlay,
+        border = BorderStroke(1.dp, palette.glassBorder)
+    ) {
+        Text(message, modifier = Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall, color = palette.secondaryText)
+    }
+}
+
+private fun formatMinutes(durationSeconds: Long): String {
+    val mins = durationSeconds / 60L
+    val secs = durationSeconds % 60L
+    return if (mins >= 1L) "${mins} mins" else "${secs}s"
 }

@@ -1,16 +1,16 @@
 package com.privatetube.app.ui.player
 
+import android.os.Build
 import androidx.annotation.OptIn
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,13 +22,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Download
@@ -40,18 +39,16 @@ import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.QueueMusic
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.RepeatOne
+import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -67,18 +64,24 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -99,15 +102,8 @@ import com.privatetube.app.domain.model.VideoSummary
 import com.privatetube.app.player.PlaybackCoordinator
 import com.privatetube.app.player.PlaybackMode
 import com.privatetube.app.player.PlayerUiState
-import com.privatetube.app.player.StreamResolver
-import com.privatetube.app.ui.theme.AmoledBlack
-import com.privatetube.app.ui.theme.ErrorRed
-import com.privatetube.app.ui.theme.GlassBorder
-import com.privatetube.app.ui.theme.GlassSurface
-import com.privatetube.app.ui.theme.OnWarmAmber
-import com.privatetube.app.ui.theme.TextPrimary
-import com.privatetube.app.ui.theme.TextSecondary
-import com.privatetube.app.ui.theme.WarmAmber
+import com.privatetube.app.player.RepeatMode
+import com.privatetube.app.ui.theme.LocalAmbientPalette
 import kotlinx.coroutines.launch
 
 @OptIn(UnstableApi::class)
@@ -120,8 +116,47 @@ fun PlayerScreen(
     onEnterPip: () -> Unit,
     onRequestDownload: (VideoSummary, String) -> Unit
 ) {
+    val palette = LocalAmbientPalette.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val store = remember { RoomLocalLibraryStore.getInstance(context) }
+    val prefs = remember { PlaybackPreferences(context) }
+    val settings by prefs.settingsFlow.collectAsState(initial = AppSettingsState())
+    val lyricsRepo = remember { LyricsRepository() }
+
+    val playlists by store.observePlaylists().collectAsState(initial = emptyList())
+    val subscriptions by store.observeSubscriptions().collectAsState(initial = emptyList())
+
+    var showLyrics by remember { mutableStateOf(false) }
+    var lyricsState by remember { mutableStateOf<LyricsState>(LyricsState.Idle) }
+    var showEqualizer by remember { mutableStateOf(false) }
+    var showQueueDialog by remember { mutableStateOf(false) }
+    var showPlaylistPicker by remember { mutableStateOf(false) }
+    var showDownloadMenu by remember { mutableStateOf(false) }
+    var totalDragY by remember { mutableFloatStateOf(0f) }
+
+    val activeItem = state.currentItem
+    val isSubscribed = remember(subscriptions, activeItem?.uploaderUrl) {
+        val chUrl = activeItem?.uploaderUrl ?: state.currentDetails?.uploaderUrl
+        chUrl != null && subscriptions.any { it.channelUrl == chUrl }
+    }
+
+    LaunchedEffect(showLyrics, activeItem?.url, settings.showSyncedLyrics) {
+        if (!showLyrics || activeItem == null) return@LaunchedEffect
+        if (!settings.showSyncedLyrics) {
+            lyricsState = LyricsState.Unavailable("Live lyrics are turned off in Settings.")
+            return@LaunchedEffect
+        }
+        lyricsState = LyricsState.Loading
+        lyricsState = lyricsRepo.fetchLyrics(
+            title = activeItem.title,
+            artist = activeItem.uploaderName,
+            durationSeconds = activeItem.durationSeconds
+        )
+    }
+
     if (isInPipMode) {
-        Box(modifier = Modifier.fillMaxSize().background(AmoledBlack)) {
+        Box(modifier = Modifier.fillMaxSize().background(palette.background)) {
             if (player != null) {
                 AndroidView(
                     factory = { ctx -> PlayerView(ctx).apply { useController = false; this.player = player } },
@@ -133,527 +168,446 @@ fun PlayerScreen(
         return
     }
 
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val store = remember { RoomLocalLibraryStore.getInstance(context) }
-    val prefs = remember { PlaybackPreferences(context) }
-    val settings by prefs.settingsFlow.collectAsState(initial = AppSettingsState())
-    val subscriptions by store.observeSubscriptions().collectAsState(initial = emptyList())
-    val playlists by store.observePlaylists().collectAsState(initial = emptyList())
-
-    val channelUrl = state.currentDetails?.uploaderUrl ?: state.currentItem?.uploaderUrl
-    val channelName = state.currentDetails?.uploaderName ?: state.currentItem?.uploaderName.orEmpty()
-    val title = state.currentDetails?.title ?: state.currentItem?.title.orEmpty()
-    val isSubscribed = channelUrl != null && subscriptions.any { it.channelUrl == channelUrl }
-
-    var showQualityMenu by remember { mutableStateOf(false) }
-    var showSpeedMenu by remember { mutableStateOf(false) }
-    var showQueue by remember { mutableStateOf(false) }
-    var showLyrics by remember { mutableStateOf(false) }
-    var showEqDialog by remember { mutableStateOf(false) }
-    var showDownloadMenu by remember { mutableStateOf(false) }
-    var showPlaylistPicker by remember { mutableStateOf(false) }
-    var lyricsState by remember { mutableStateOf<LyricsState>(LyricsState.Idle) }
-
-    // Correction 2: Never call LRCLIB when showSyncedLyrics is OFF
-    LaunchedEffect(showLyrics, title, settings.showSyncedLyrics) {
-        if (!settings.showSyncedLyrics) {
-            showLyrics = false
-            lyricsState = LyricsState.Idle
-            return@LaunchedEffect
-        }
-        if (showLyrics && title.isNotBlank()) {
-            lyricsState = LyricsState.Loading
-            lyricsState = LyricsRepository.shared.fetchLyrics(title, channelName)
-        }
-    }
-
-    val availableHeights = remember(state.currentDetails) {
-        state.currentDetails?.let { StreamResolver.availableResolutions(it) }.orEmpty()
-    }
-
-    if (showEqDialog) {
-        EqualizerDialog(state = state.equalizerState, onDismiss = { showEqDialog = false })
-    }
-
-    if (showPlaylistPicker) {
-        AlertDialog(
-            onDismissRequest = { showPlaylistPicker = false },
-            title = { Text("Save to Playlist") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                val item = state.currentItem
-                                if (item != null) {
-                                    scope.launch {
-                                        val existing = playlists.firstOrNull { it.name.equals("Saved for Later", ignoreCase = true) }
-                                        val plId = existing?.id ?: store.createPlaylist("Saved for Later")
-                                        store.addVideoToPlaylist(
-                                            plId,
-                                            PlaylistItemEntity(
-                                                playlistId = plId,
-                                                videoUrl = item.url,
-                                                positionIndex = 0,
-                                                title = title,
-                                                uploaderName = channelName,
-                                                thumbnailUrl = item.thumbnailUrl,
-                                                durationSeconds = item.durationSeconds
-                                            )
-                                        )
-                                    }
-                                }
-                                showPlaylistPicker = false
-                            },
-                        colors = CardDefaults.cardColors(containerColor = GlassSurface),
-                        border = BorderStroke(1.dp, WarmAmber)
-                    ) {
-                        Text("Saved for Later", modifier = Modifier.padding(12.dp), color = WarmAmber, fontWeight = FontWeight.Bold)
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Brush.verticalGradient(listOf(palette.atmosphereTop, palette.atmosphereMid, palette.background)))
+            .pointerInput(Unit) {
+                detectVerticalDragGestures(
+                    onDragStart = { totalDragY = 0f },
+                    onDragEnd = {
+                        if (totalDragY > 120f) onCollapse()
+                        totalDragY = 0f
+                    },
+                    onVerticalDrag = { _, dragAmount ->
+                        if (dragAmount > 0f) totalDragY += dragAmount
                     }
-                    playlists.filterNot { it.name.equals("Saved for Later", ignoreCase = true) }.forEach { pl ->
-                        Card(
+                )
+            }
+    ) {
+        // Enlarged Gaussian-blurred current artwork backdrop with smooth crossfade
+        AnimatedContent(
+            targetState = activeItem?.thumbnailUrl,
+            transitionSpec = { fadeIn() togetherWith fadeOut() },
+            label = "playerBackdrop"
+        ) { thumbUrl ->
+            if (!thumbUrl.isNullOrBlank()) {
+                val blurMod = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    Modifier.fillMaxSize().blur(52.dp, BlurredEdgeTreatment.Unbounded)
+                } else {
+                    Modifier.fillMaxSize()
+                }
+                AsyncImage(
+                    model = thumbUrl,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = blurMod
+                )
+            }
+        }
+
+        // Dynamic colour overlay derived from extracted palette
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        colorStops = arrayOf(
+                            0.00f to palette.atmosphereTop.copy(alpha = 0.52f),
+                            0.45f to palette.atmosphereMid.copy(alpha = 0.56f),
+                            0.78f to palette.background.copy(alpha = 0.84f),
+                            1.00f to palette.background.copy(alpha = 0.96f)
+                        )
+                    )
+                )
+        )
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 24.dp, vertical = 14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = onCollapse) {
+                    Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Collapse player", tint = palette.primaryText, modifier = Modifier.size(30.dp))
+                }
+                Text(
+                    text = if (state.playbackMode == PlaybackMode.AUDIO) "Atmosphere" else "Now Playing",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = palette.primaryText.copy(alpha = 0.90f)
+                )
+                Row {
+                    if (state.playbackMode == PlaybackMode.VIDEO) {
+                        IconButton(onClick = onEnterPip) {
+                            Icon(Icons.Default.PictureInPictureAlt, contentDescription = "Picture in Picture", tint = palette.primaryText, modifier = Modifier.size(20.dp))
+                        }
+                    }
+                    IconButton(onClick = { showQueueDialog = true }) {
+                        Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = "Queue", tint = palette.primaryText, modifier = Modifier.size(22.dp))
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            // Frosted circular effect buttons
+            Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                FrostedCircleButton(
+                    icon = if (state.playbackMode == PlaybackMode.AUDIO) Icons.Default.Videocam else Icons.Default.Headphones,
+                    contentDescription = "Toggle Audio/Video",
+                    active = state.playbackMode == PlaybackMode.AUDIO,
+                    onClick = { PlaybackCoordinator.togglePlaybackMode() }
+                )
+                FrostedCircleButton(
+                    icon = Icons.Default.Lyrics,
+                    contentDescription = "Live Lyrics",
+                    active = showLyrics,
+                    onClick = { showLyrics = !showLyrics }
+                )
+                FrostedCircleButton(
+                    icon = Icons.Default.Equalizer,
+                    contentDescription = "Equalizer",
+                    active = state.equalizerState.enabled,
+                    onClick = { showEqualizer = true }
+                )
+                Box {
+                    FrostedCircleButton(
+                        icon = Icons.Default.Download,
+                        contentDescription = "Download",
+                        active = false,
+                        onClick = { showDownloadMenu = true }
+                    )
+                    DropdownMenu(
+                        expanded = showDownloadMenu,
+                        onDismissRequest = { showDownloadMenu = false },
+                        containerColor = palette.elevatedSurface
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Download Audio (.m4a/.opus)", color = palette.primaryText) },
+                            onClick = {
+                                showDownloadMenu = false
+                                activeItem?.let { onRequestDownload(it, "AUDIO") }
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Download Video (.mp4)", color = palette.primaryText) },
+                            onClick = {
+                                showDownloadMenu = false
+                                activeItem?.let { onRequestDownload(it, "VIDEO") }
+                            }
+                        )
+                    }
+                }
+                FrostedCircleButton(
+                    icon = if (isSubscribed) Icons.Default.Check else Icons.Default.BookmarkAdd,
+                    contentDescription = "Save or Subscribe",
+                    active = isSubscribed,
+                    onClick = { showPlaylistPicker = true }
+                )
+            }
+
+            Spacer(modifier = Modifier.height(22.dp))
+
+            Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                when {
+                    state.isRetryExhausted -> {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(20.dp),
+                            color = palette.elevatedSurface.copy(alpha = 0.90f),
+                            border = BorderStroke(1.dp, palette.error)
+                        ) {
+                            Column(modifier = Modifier.padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Icon(Icons.Default.ErrorOutline, contentDescription = null, tint = palette.error, modifier = Modifier.size(36.dp))
+                                Text(state.errorMessage ?: "Stream interrupted", style = MaterialTheme.typography.titleMedium, color = palette.primaryText, textAlign = TextAlign.Center)
+                                state.errorDetail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = palette.secondaryText, textAlign = TextAlign.Center) }
+                                Button(
+                                    onClick = { PlaybackCoordinator.retryCurrent() },
+                                    colors = ButtonDefaults.buttonColors(containerColor = palette.primaryAccent, contentColor = palette.background),
+                                    shape = RoundedCornerShape(14.dp)
+                                ) {
+                                    Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.size(6.dp))
+                                    Text("Retry")
+                                }
+                            }
+                        }
+                    }
+
+                    showLyrics -> {
+                        LiveLyricsPanel(
+                            lyricsState = lyricsState,
+                            positionMs = state.positionMs,
+                            onSeekTo = { ms -> player?.seekTo(ms) },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+
+                    state.playbackMode == PlaybackMode.VIDEO && player != null -> {
+                        Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable {
-                                    val item = state.currentItem
-                                    if (item != null) {
-                                        scope.launch {
-                                            store.addVideoToPlaylist(
-                                                pl.id,
-                                                PlaylistItemEntity(
-                                                    playlistId = pl.id,
-                                                    videoUrl = item.url,
-                                                    positionIndex = 0,
-                                                    title = title,
-                                                    uploaderName = channelName,
-                                                    thumbnailUrl = item.thumbnailUrl,
-                                                    durationSeconds = item.durationSeconds
-                                                )
-                                            )
-                                        }
-                                    }
-                                    showPlaylistPicker = false
-                                },
-                            colors = CardDefaults.cardColors(containerColor = GlassSurface),
-                            border = BorderStroke(1.dp, GlassBorder)
+                                .aspectRatio(16f / 9f)
+                                .shadow(18.dp, RoundedCornerShape(18.dp))
+                                .clip(RoundedCornerShape(18.dp))
+                                .border(1.dp, palette.glassBorder, RoundedCornerShape(18.dp))
+                                .background(palette.background)
                         ) {
-                            Text(pl.name, modifier = Modifier.padding(12.dp), color = TextPrimary)
+                            AndroidView(
+                                factory = { ctx -> PlayerView(ctx).apply { useController = false; this.player = player } },
+                                update = { it.player = player },
+                                modifier = Modifier.fillMaxSize()
+                            )
+                            if (state.isLoading) CircularProgressIndicator(modifier = Modifier.align(Alignment.Center), color = palette.primaryText)
+                        }
+                    }
+
+                    else -> {
+                        AnimatedContent(
+                            targetState = activeItem?.thumbnailUrl,
+                            transitionSpec = { fadeIn() togetherWith fadeOut() },
+                            label = "artworkCrossfade"
+                        ) { thumbUrl ->
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(0.84f)
+                                    .aspectRatio(1f)
+                                    .shadow(24.dp, RoundedCornerShape(20.dp))
+                                    .clip(RoundedCornerShape(20.dp))
+                                    .background(palette.elevatedSurface)
+                                    .border(1.dp, palette.glassBorder, RoundedCornerShape(20.dp)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (!thumbUrl.isNullOrBlank()) {
+                                    AsyncImage(model = thumbUrl, contentDescription = activeItem?.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                                }
+                                if (state.isLoading) CircularProgressIndicator(color = palette.primaryText)
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(20.dp))
+
+            Text(
+                text = activeItem?.title ?: "Nothing playing",
+                style = MaterialTheme.typography.headlineSmall.copy(fontFamily = FontFamily.Serif),
+                color = palette.primaryText,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(activeItem?.uploaderName ?: "", style = MaterialTheme.typography.bodyMedium, color = palette.secondaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (state.actualAudioBitrateKbps > 0 || state.activeResolutionLabel.isNotBlank()) {
+                Spacer(modifier = Modifier.height(4.dp))
+                val qualityText = if (state.playbackMode == PlaybackMode.AUDIO && state.actualAudioBitrateKbps > 0) {
+                    "Target: ${state.targetAudioBitrateKbps} kbps · Using: ${state.actualAudioBitrateKbps} kbps"
+                } else {
+                    state.activeResolutionLabel
+                }
+                if (qualityText.isNotBlank()) {
+                    Text(qualityText, style = MaterialTheme.typography.labelSmall, color = palette.secondaryText.copy(alpha = 0.78f))
+                }
+            }
+
+            Spacer(modifier = Modifier.height(18.dp))
+
+            val duration = state.durationMs.coerceAtLeast(1L)
+            val sliderPos = if (state.isLive) 1f else (state.positionMs.toFloat() / duration.toFloat()).coerceIn(0f, 1f)
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(if (state.isLive) "LIVE" else formatClock(state.positionMs), style = MaterialTheme.typography.labelSmall, color = palette.secondaryText)
+                Slider(
+                    value = sliderPos,
+                    onValueChange = { frac -> if (!state.isLive && state.durationMs > 0L) player?.seekTo((frac * state.durationMs).toLong()) },
+                    modifier = Modifier.weight(1f),
+                    colors = SliderDefaults.colors(
+                        thumbColor = palette.progressBar,
+                        activeTrackColor = palette.progressBar,
+                        inactiveTrackColor = palette.glassBorder
+                    )
+                )
+                Text(if (state.isLive) "" else formatClock(state.durationMs), style = MaterialTheme.typography.labelSmall, color = palette.secondaryText)
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { PlaybackCoordinator.toggleShuffle() }) {
+                    Icon(Icons.Default.Shuffle, contentDescription = "Shuffle", tint = if (state.isShuffleEnabled) palette.primaryAccent else palette.secondaryText, modifier = Modifier.size(22.dp))
+                }
+                IconButton(onClick = { PlaybackCoordinator.skipPrevious() }, enabled = state.hasPrevious) {
+                    Icon(Icons.Default.SkipPrevious, contentDescription = "Previous", tint = if (state.hasPrevious) palette.primaryText else palette.secondaryText.copy(alpha = 0.4f), modifier = Modifier.size(28.dp))
+                }
+                Surface(
+                    modifier = Modifier.size(64.dp).clip(CircleShape).clickable { if (player?.isPlaying == true) player.pause() else player?.play() },
+                    shape = CircleShape,
+                    color = palette.controlHighlight,
+                    border = BorderStroke(1.dp, palette.glassBorder)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(if (state.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, contentDescription = "Play/Pause", tint = palette.primaryText, modifier = Modifier.size(30.dp))
+                    }
+                }
+                IconButton(onClick = { PlaybackCoordinator.skipNext() }, enabled = state.hasNext) {
+                    Icon(Icons.Default.SkipNext, contentDescription = "Next", tint = if (state.hasNext) palette.primaryText else palette.secondaryText.copy(alpha = 0.4f), modifier = Modifier.size(28.dp))
+                }
+                IconButton(onClick = { PlaybackCoordinator.cycleRepeatMode() }) {
+                    Icon(
+                        imageVector = if (state.repeatMode == RepeatMode.ONE) Icons.Default.RepeatOne else Icons.Default.Repeat,
+                        contentDescription = "Repeat",
+                        tint = if (state.repeatMode != RepeatMode.OFF) palette.primaryAccent else palette.secondaryText,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+        }
+    }
+
+    if (showEqualizer) {
+        EqualizerDialog(
+            state = state.equalizerState,
+            onToggleEnabled = { PlaybackCoordinator.setEqualizerEnabled(it) },
+            onSelectPreset = { PlaybackCoordinator.selectEqualizerPreset(it) },
+            onBandChange = { band, level -> PlaybackCoordinator.setEqualizerBandLevel(band, level) },
+            onDismiss = { showEqualizer = false }
+        )
+    }
+
+    if (showQueueDialog) {
+        AlertDialog(
+            onDismissRequest = { showQueueDialog = false },
+            containerColor = palette.elevatedSurface,
+            title = { Text("Up Next (${state.queue.size})", color = palette.primaryText) },
+            text = {
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    itemsIndexed(state.queue) { index, item ->
+                        val isCurrent = index == state.currentIndex
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (isCurrent) palette.controlHighlight else Color.Transparent)
+                                .clickable {
+                                    PlaybackCoordinator.selectQueueIndex(index)
+                                    showQueueDialog = false
+                                }
+                                .padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(item.title, maxLines = 1, overflow = TextOverflow.Ellipsis, color = palette.primaryText, fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal)
+                                Text(item.uploaderName, maxLines = 1, style = MaterialTheme.typography.labelSmall, color = palette.secondaryText)
+                            }
                         }
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { showPlaylistPicker = false }) { Text("Close", color = WarmAmber) } }
+            confirmButton = {
+                TextButton(onClick = { showQueueDialog = false }) { Text("Close", color = palette.primaryAccent) }
+            }
         )
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(AmoledBlack)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            IconButton(onClick = onCollapse) {
-                Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Minimize", tint = TextPrimary)
-            }
-            Text(
-                text = when {
-                    state.isOfflineLocal -> "Offline Playback"
-                    state.isLive -> "LIVE STREAM"
-                    state.playbackMode == PlaybackMode.AUDIO -> "Audio Mode"
-                    else -> "Now Playing"
-                },
-                style = MaterialTheme.typography.labelLarge,
-                color = if (state.isLive) ErrorRed else WarmAmber,
-                fontWeight = FontWeight.Bold
-            )
-            if (state.playbackMode == PlaybackMode.VIDEO) {
-                IconButton(onClick = onEnterPip) {
-                    Icon(Icons.Default.PictureInPictureAlt, contentDescription = "Picture in Picture", tint = TextPrimary)
-                }
-            } else {
-                Spacer(modifier = Modifier.size(48.dp))
-            }
-        }
-
-        // Viewport: Error / Live Lyrics / Video Surface / Audio Peeking Carousel + Waveform
-        when {
-            state.isRetryExhausted && state.errorMessage != null -> {
-                Card(
-                    modifier = Modifier.fillMaxWidth().height(220.dp),
-                    shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = GlassSurface),
-                    border = BorderStroke(1.dp, ErrorRed)
-                ) {
-                    Column(
-                        modifier = Modifier.fillMaxSize().padding(20.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        Icon(Icons.Default.ErrorOutline, contentDescription = null, tint = ErrorRed, modifier = Modifier.size(36.dp))
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(state.errorMessage, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-                        state.errorDetail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = TextSecondary, textAlign = TextAlign.Center, maxLines = 2) }
-                        Spacer(modifier = Modifier.height(12.dp))
+    if (showPlaylistPicker && activeItem != null) {
+        AlertDialog(
+            onDismissRequest = { showPlaylistPicker = false },
+            containerColor = palette.elevatedSurface,
+            title = { Text("Save Track", color = palette.primaryText) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    val chUrl = activeItem.uploaderUrl ?: state.currentDetails?.uploaderUrl
+                    if (chUrl != null) {
                         Button(
-                            onClick = { PlaybackCoordinator.retryCurrent() },
-                            shape = RoundedCornerShape(24.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = WarmAmber, contentColor = OnWarmAmber)
+                            onClick = {
+                                scope.launch {
+                                    if (isSubscribed) store.removeSubscription(chUrl)
+                                    else store.addSubscription(
+                                        SubscriptionEntity(
+                                            channelUrl = chUrl,
+                                            name = activeItem.uploaderName,
+                                            avatarUrl = state.currentDetails?.uploaderAvatarUrl,
+                                            subscribedAtMs = System.currentTimeMillis()
+                                        )
+                                    )
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.buttonColors(containerColor = if (isSubscribed) palette.secondaryAccent else palette.primaryAccent, contentColor = palette.background)
                         ) {
-                            Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.size(6.dp))
-                            Text("Retry", fontWeight = FontWeight.Bold)
+                            Text(if (isSubscribed) "Unsubscribe from ${activeItem.uploaderName}" else "Subscribe to ${activeItem.uploaderName}")
                         }
                     }
-                }
-            }
-            showLyrics && settings.showSyncedLyrics -> {
-                LiveLyricsPanel(
-                    lyricsState = lyricsState,
-                    positionMs = state.positionMs,
-                    onSeekTo = { player?.seekTo(it) }
-                )
-            }
-            state.playbackMode == PlaybackMode.VIDEO || state.isLive -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(16f / 9f)
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(Color(0xFF0A0A0A)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (player != null) {
-                        AndroidView(
-                            factory = { ctx -> PlayerView(ctx).apply { useController = false; this.player = player } },
-                            update = { it.player = player },
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    }
-                    if (state.isLoading) CircularProgressIndicator(color = WarmAmber)
-                }
-            }
-            else -> {
-                // Design 1 + Design 3 Blended Audio Mode: Ambient Gradient + Peeking Queue Carousel + Amber Waveform
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(22.dp))
-                        .background(Brush.verticalGradient(listOf(Color(0xFF281B08), GlassSurface, AmoledBlack)))
-                        .padding(vertical = 16.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        // Dimmed peeking previous item
-                        Box(modifier = Modifier.width(54.dp).height(124.dp).alpha(0.35f).clip(RoundedCornerShape(12.dp))) {
-                            state.previousItem?.thumbnailUrl?.let {
-                                AsyncImage(model = it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                            }
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Box(contentAlignment = Alignment.Center) {
-                            AsyncImage(
-                                model = state.currentItem?.thumbnailUrl,
-                                contentDescription = title,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.size(168.dp).clip(RoundedCornerShape(20.dp))
-                            )
-                            if (state.isLoading) CircularProgressIndicator(color = WarmAmber)
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        // Dimmed peeking next item
-                        Box(modifier = Modifier.width(54.dp).height(124.dp).alpha(0.35f).clip(RoundedCornerShape(12.dp))) {
-                            state.nextItem?.thumbnailUrl?.let {
-                                AsyncImage(model = it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                            }
-                        }
-                    }
-                    AmberWaveformBars(isPlaying = state.isPlaying)
-                }
-            }
-        }
-
-        // Title, Uploader, Honest Bitrate/Resolution + Subscribe
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(
-                    text = buildString {
-                        append(channelName)
-                        if (state.activeResolutionLabel.isNotBlank()) {
-                            append(" • ")
-                            append(state.activeResolutionLabel)
-                        }
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            if (channelUrl != null && !state.isOfflineLocal) {
-                AssistChip(
-                    onClick = {
-                        scope.launch {
-                            if (isSubscribed) store.removeSubscription(channelUrl)
-                            else store.upsertSubscription(SubscriptionEntity(channelUrl, channelName.ifBlank { "Channel" }, state.currentDetails?.uploaderAvatarUrl))
-                        }
-                    },
-                    label = { Text(if (isSubscribed) "Subscribed" else "Subscribe", color = if (isSubscribed) TextPrimary else OnWarmAmber, maxLines = 1) },
-                    leadingIcon = if (isSubscribed) { { Icon(Icons.Default.Check, null, tint = WarmAmber, modifier = Modifier.size(16.dp)) } } else null,
-                    colors = AssistChipDefaults.assistChipColors(containerColor = if (isSubscribed) GlassSurface else WarmAmber),
-                    border = BorderStroke(1.dp, WarmAmber)
-                )
-            }
-        }
-
-        if (!state.isLive && state.durationMs > 0L) {
-            Column {
-                Slider(
-                    value = state.positionMs.toFloat().coerceIn(0f, state.durationMs.toFloat()),
-                    onValueChange = { player?.seekTo(it.toLong()) },
-                    valueRange = 0f..state.durationMs.toFloat(),
-                    colors = SliderDefaults.colors(thumbColor = WarmAmber, activeTrackColor = WarmAmber, inactiveTrackColor = GlassBorder)
-                )
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(formatMs(state.positionMs), style = MaterialTheme.typography.labelSmall, color = TextSecondary)
-                    Text(formatMs(state.durationMs), style = MaterialTheme.typography.labelSmall, color = TextSecondary)
-                }
-            }
-        }
-
-        // Transport Controls
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = { PlaybackCoordinator.skipPrevious() }, enabled = state.hasPrevious || state.positionMs > 4_000L) {
-                Icon(Icons.Default.SkipPrevious, contentDescription = "Previous", tint = TextPrimary, modifier = Modifier.size(34.dp))
-            }
-            Surface(modifier = Modifier.size(62.dp), shape = CircleShape, color = WarmAmber) {
-                IconButton(
-                    onClick = {
-                        if (state.isRetryExhausted) PlaybackCoordinator.retryCurrent()
-                        else if (player?.isPlaying == true) player.pause()
-                        else player?.play()
-                    },
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    Icon(if (state.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, contentDescription = "Play or Pause", tint = OnWarmAmber, modifier = Modifier.size(34.dp))
-                }
-            }
-            IconButton(onClick = { PlaybackCoordinator.skipNext() }, enabled = state.hasNext) {
-                Icon(Icons.Default.SkipNext, contentDescription = "Next", tint = if (state.hasNext) TextPrimary else TextSecondary, modifier = Modifier.size(34.dp))
-            }
-        }
-
-        // Horizontally scrollable utility bar (Mode, Lyrics, EQ, Download, Quality, Speed, Save, Queue)
-        Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (!state.isLive && !state.isOfflineLocal) {
-                AssistChip(
-                    onClick = { PlaybackCoordinator.togglePlaybackMode() },
-                    label = { Text(if (state.playbackMode == PlaybackMode.AUDIO) "Audio" else "Video", color = if (state.playbackMode == PlaybackMode.AUDIO) OnWarmAmber else TextPrimary, maxLines = 1) },
-                    leadingIcon = { Icon(if (state.playbackMode == PlaybackMode.AUDIO) Icons.Default.Headphones else Icons.Default.Videocam, null, tint = if (state.playbackMode == PlaybackMode.AUDIO) OnWarmAmber else WarmAmber, modifier = Modifier.size(18.dp)) },
-                    colors = AssistChipDefaults.assistChipColors(containerColor = if (state.playbackMode == PlaybackMode.AUDIO) WarmAmber else GlassSurface),
-                    border = BorderStroke(1.dp, GlassBorder)
-                )
-            }
-
-            if (settings.showSyncedLyrics) {
-                AssistChip(
-                    onClick = { showLyrics = !showLyrics },
-                    label = { Text("Lyrics", color = if (showLyrics) OnWarmAmber else TextPrimary, maxLines = 1) },
-                    leadingIcon = { Icon(Icons.Default.Lyrics, null, tint = if (showLyrics) OnWarmAmber else WarmAmber, modifier = Modifier.size(18.dp)) },
-                    colors = AssistChipDefaults.assistChipColors(containerColor = if (showLyrics) WarmAmber else GlassSurface),
-                    border = BorderStroke(1.dp, GlassBorder)
-                )
-            }
-
-            AssistChip(
-                onClick = { showEqDialog = true },
-                label = { Text("EQ", maxLines = 1) },
-                leadingIcon = { Icon(Icons.Default.Equalizer, null, tint = WarmAmber, modifier = Modifier.size(18.dp)) },
-                colors = AssistChipDefaults.assistChipColors(containerColor = GlassSurface),
-                border = BorderStroke(1.dp, if (state.equalizerState.isEnabled) WarmAmber else GlassBorder)
-            )
-
-            if (!state.isLive && !state.isOfflineLocal && state.currentItem != null) {
-                Box {
-                    AssistChip(
-                        onClick = { showDownloadMenu = true },
-                        label = { Text("Download", maxLines = 1) },
-                        leadingIcon = { Icon(Icons.Default.Download, null, tint = WarmAmber, modifier = Modifier.size(18.dp)) },
-                        colors = AssistChipDefaults.assistChipColors(containerColor = GlassSurface),
-                        border = BorderStroke(1.dp, GlassBorder)
-                    )
-                    DropdownMenu(expanded = showDownloadMenu, onDismissRequest = { showDownloadMenu = false }) {
-                        DropdownMenuItem(
-                            text = { Text("Audio Download (M4A / Opus)") },
-                            onClick = {
-                                showDownloadMenu = false
-                                state.currentItem?.let { onRequestDownload(it, "AUDIO") }
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Video Download (MP4)") },
-                            onClick = {
-                                showDownloadMenu = false
-                                state.currentItem?.let { onRequestDownload(it, "VIDEO") }
-                            }
-                        )
-                    }
-                }
-            }
-
-            if (!state.isLive && !state.isOfflineLocal) {
-                Box {
-                    AssistChip(
-                        onClick = { showQualityMenu = true },
-                        enabled = state.playbackMode == PlaybackMode.VIDEO && availableHeights.isNotEmpty(),
-                        label = { Text("${state.maxResolution}p", maxLines = 1) },
-                        colors = AssistChipDefaults.assistChipColors(containerColor = GlassSurface),
-                        border = BorderStroke(1.dp, GlassBorder)
-                    )
-                    DropdownMenu(expanded = showQualityMenu, onDismissRequest = { showQualityMenu = false }) {
-                        availableHeights.forEach { h ->
-                            DropdownMenuItem(text = { Text("${h}p") }, onClick = { showQualityMenu = false; PlaybackCoordinator.setMaxResolution(h) })
-                        }
-                    }
-                }
-            }
-
-            Box {
-                AssistChip(
-                    onClick = { showSpeedMenu = true },
-                    label = { Text("${state.playbackSpeed}x", maxLines = 1) },
-                    colors = AssistChipDefaults.assistChipColors(containerColor = GlassSurface),
-                    border = BorderStroke(1.dp, GlassBorder)
-                )
-                DropdownMenu(expanded = showSpeedMenu, onDismissRequest = { showSpeedMenu = false }) {
-                    listOf(0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f).forEach { spd ->
-                        DropdownMenuItem(text = { Text("${spd}x") }, onClick = { showSpeedMenu = false; PlaybackCoordinator.setPlaybackSpeed(spd) })
-                    }
-                }
-            }
-
-            if (!state.isOfflineLocal) {
-                AssistChip(
-                    onClick = { showPlaylistPicker = true },
-                    label = { Text("Save", maxLines = 1) },
-                    leadingIcon = { Icon(Icons.Default.BookmarkAdd, null, tint = WarmAmber, modifier = Modifier.size(18.dp)) },
-                    colors = AssistChipDefaults.assistChipColors(containerColor = GlassSurface),
-                    border = BorderStroke(1.dp, GlassBorder)
-                )
-            }
-
-            AssistChip(
-                onClick = { showQueue = !showQueue },
-                label = { Text("Queue (${state.queue.size})", maxLines = 1) },
-                leadingIcon = { Icon(Icons.Default.QueueMusic, null, tint = WarmAmber, modifier = Modifier.size(18.dp)) },
-                colors = AssistChipDefaults.assistChipColors(containerColor = GlassSurface),
-                border = BorderStroke(1.dp, if (showQueue) WarmAmber else GlassBorder)
-            )
-        }
-
-        // Queue or Related
-        LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (showQueue) {
-                itemsIndexed(state.queue) { idx, qItem ->
-                    val isCurrent = idx == state.currentIndex
-                    Card(
-                        modifier = Modifier.fillMaxWidth().clickable { PlaybackCoordinator.selectQueueIndex(idx) },
-                        shape = RoundedCornerShape(14.dp),
-                        colors = CardDefaults.cardColors(containerColor = GlassSurface),
-                        border = BorderStroke(1.dp, if (isCurrent) WarmAmber else GlassBorder)
-                    ) {
-                        Row(modifier = Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text("${idx + 1}", color = if (isCurrent) WarmAmber else TextSecondary, fontWeight = FontWeight.Bold)
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(qItem.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = if (isCurrent) WarmAmber else TextPrimary)
-                                Text(qItem.uploaderName, maxLines = 1, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                    if (playlists.isEmpty()) {
+                        Text("Create a playlist in Favorites first to save tracks.", style = MaterialTheme.typography.bodySmall, color = palette.secondaryText)
+                    } else {
+                        playlists.forEach { pl ->
+                            Surface(
+                                modifier = Modifier.fillMaxWidth().clickable {
+                                    scope.launch {
+                                        store.addVideoToPlaylist(
+                                            PlaylistItemEntity(
+                                                playlistId = pl.id,
+                                                videoUrl = activeItem.url,
+                                                title = activeItem.title,
+                                                uploaderName = activeItem.uploaderName,
+                                                thumbnailUrl = activeItem.thumbnailUrl,
+                                                durationSeconds = activeItem.durationSeconds,
+                                                position = 0,
+                                                addedAtMs = System.currentTimeMillis()
+                                            )
+                                        )
+                                    }
+                                    showPlaylistPicker = false
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                color = palette.cardBackground,
+                                border = BorderStroke(1.dp, palette.glassBorder)
+                            ) {
+                                Text("Add to ${pl.name}", modifier = Modifier.padding(12.dp), color = palette.primaryText)
                             }
                         }
                     }
                 }
-            } else {
-                val related = state.currentDetails?.relatedItems.orEmpty()
-                itemsIndexed(related) { _, rel ->
-                    Card(
-                        modifier = Modifier.fillMaxWidth().clickable { PlaybackCoordinator.playVideo(rel) },
-                        shape = RoundedCornerShape(14.dp),
-                        colors = CardDefaults.cardColors(containerColor = GlassSurface),
-                        border = BorderStroke(1.dp, GlassBorder)
-                    ) {
-                        Row(modifier = Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            AsyncImage(model = rel.thumbnailUrl, contentDescription = rel.title, contentScale = ContentScale.Crop, modifier = Modifier.size(88.dp, 50.dp).clip(RoundedCornerShape(8.dp)))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(rel.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
-                                Text(rel.uploaderName, maxLines = 1, style = MaterialTheme.typography.labelSmall, color = TextSecondary)
-                            }
-                            Button(
-                                onClick = { PlaybackCoordinator.addToQueue(rel) },
-                                colors = ButtonDefaults.buttonColors(containerColor = GlassSurface, contentColor = WarmAmber),
-                                border = BorderStroke(1.dp, GlassBorder),
-                                shape = RoundedCornerShape(12.dp)
-                            ) { Text("+Q", style = MaterialTheme.typography.labelSmall) }
-                        }
-                    }
-                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showPlaylistPicker = false }) { Text("Done", color = palette.primaryAccent) }
             }
-        }
+        )
     }
 }
 
 @Composable
-private fun AmberWaveformBars(isPlaying: Boolean) {
-    val transition = rememberInfiniteTransition(label = "waveform")
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 6.28f,
-        animationSpec = infiniteRepeatable(tween(1400, easing = LinearEasing), RepeatMode.Restart),
-        label = "phase"
-    )
-    val baseHeights = listOf(10, 18, 28, 16, 34, 42, 26, 38, 20, 30, 16, 24, 12)
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.height(44.dp)
+private fun FrostedCircleButton(
+    icon: ImageVector,
+    contentDescription: String,
+    active: Boolean,
+    onClick: () -> Unit
+) {
+    val palette = LocalAmbientPalette.current
+    Surface(
+        modifier = Modifier.size(40.dp).clip(CircleShape).clickable(onClick = onClick),
+        shape = CircleShape,
+        color = if (active) palette.controlHighlight else palette.glassOverlay,
+        border = BorderStroke(1.dp, if (active) palette.primaryAccent else palette.glassBorder)
     ) {
-        baseHeights.forEachIndexed { idx, base ->
-            val factor = if (isPlaying) 0.55f + 0.45f * kotlin.math.abs(kotlin.math.sin(phase + idx * 0.6f)).toFloat() else 0.35f
-            Box(
-                modifier = Modifier
-                    .width(3.dp)
-                    .height((base * factor).dp.coerceAtLeast(6.dp))
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(if (idx in 4..8) WarmAmber else Color(0x88F5A623))
-            )
+        Box(contentAlignment = Alignment.Center) {
+            Icon(icon, contentDescription = contentDescription, tint = palette.primaryText, modifier = Modifier.size(19.dp))
         }
     }
 }
 
-private fun formatMs(ms: Long): String {
+private fun formatClock(ms: Long): String {
     val totalSec = (ms / 1000L).coerceAtLeast(0L)
-    return "%d:%02d".format(totalSec / 60L, totalSec % 60L)
+    val mins = totalSec / 60L
+    val secs = totalSec % 60L
+    return "%d:%02d".format(mins, secs)
 }

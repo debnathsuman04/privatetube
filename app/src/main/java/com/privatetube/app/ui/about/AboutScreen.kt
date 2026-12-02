@@ -2,9 +2,7 @@ package com.privatetube.app.ui.about
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -14,12 +12,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -29,96 +25,66 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.privatetube.app.BuildConfig
-import com.privatetube.app.ui.theme.GlassBorder
-import com.privatetube.app.ui.theme.GlassSurface
-import com.privatetube.app.ui.theme.TextPrimary
-import com.privatetube.app.ui.theme.TextSecondary
-import com.privatetube.app.ui.theme.WarmAmber
+import com.privatetube.app.ui.theme.LocalAmbientPalette
+import com.privatetube.app.ui.theme.PrivateTubeLogoMark
 
 @Composable
 fun AboutScreen(onBack: () -> Unit) {
+    val palette = LocalAmbientPalette.current
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .background(palette.background)
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 20.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = TextPrimary)
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = palette.primaryText)
             }
-            Text("About", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text("About", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Medium, color = palette.primaryText)
         }
 
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(72.dp)
-                    .background(Color(0xFF1A140A), CircleShape)
-                    .border(2.dp, WarmAmber, CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Icons.Default.PlayArrow, contentDescription = null, tint = WarmAmber, modifier = Modifier.size(40.dp))
-            }
+        Column(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            PrivateTubeLogoMark(modifier = Modifier.size(84.dp))
             Spacer(modifier = Modifier.height(12.dp))
-            Text("PrivateTube", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-            Text("Version ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+            Text("PrivateTube", style = MaterialTheme.typography.headlineSmall.copy(letterSpacing = 2.sp, fontWeight = FontWeight.Light), color = palette.primaryText)
+            Text("Version ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodySmall, color = palette.secondaryText)
             Spacer(modifier = Modifier.height(8.dp))
             Text(
                 text = "Made with love by Suman ❤️ Pragati",
-                style = MaterialTheme.typography.titleSmall,
-                color = WarmAmber,
-                fontWeight = FontWeight.SemiBold,
+                style = MaterialTheme.typography.titleSmall.copy(fontFamily = FontFamily.Serif),
+                color = palette.primaryAccent,
                 textAlign = TextAlign.Center
             )
         }
 
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(18.dp),
-            colors = CardDefaults.cardColors(containerColor = GlassSurface),
-            border = BorderStroke(1.dp, GlassBorder)
-        ) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("What PrivateTube Does", style = MaterialTheme.typography.titleSmall, color = WarmAmber, fontWeight = FontWeight.Bold)
+        Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = palette.cardBackground), border = BorderStroke(1.dp, palette.glassBorder)) {
+            Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Designed for Calm Listening", style = MaterialTheme.typography.titleSmall, color = palette.primaryAccent, fontWeight = FontWeight.SemiBold)
                 Text(
-                    text = "Watch videos and listen to music or stories with zero ads, background audio, Picture-in-Picture, offline downloads, and live lyrics — all without needing a Google account.",
+                    "PrivateTube adapts its entire atmosphere to the artwork of what you are playing—giving you an ad-free, peaceful space for music, live synced lyrics, and offline listening.",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = TextSecondary
+                    color = palette.primaryText
                 )
             }
         }
 
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(18.dp),
-            colors = CardDefaults.cardColors(containerColor = GlassSurface),
-            border = BorderStroke(1.dp, GlassBorder)
-        ) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Your Privacy", style = MaterialTheme.typography.titleSmall, color = WarmAmber, fontWeight = FontWeight.Bold)
-                Text("• No ads, no tracking, and no sign-in required.", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
-                Text("• Subscriptions, history, and playlists stay only on your phone.", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
-                Text("• Synced lyrics (when turned on in Settings) send the cleaned video title to LRCLIB to fetch lyrics.", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
-                Text("• Updates only happen when you manually install a new release.", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+        Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = palette.cardBackground), border = BorderStroke(1.dp, palette.glassBorder)) {
+            Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Your Privacy", style = MaterialTheme.typography.titleSmall, color = palette.primaryAccent, fontWeight = FontWeight.SemiBold)
+                Text("• No ads, no tracking, and no account sign-in needed.", style = MaterialTheme.typography.bodySmall, color = palette.secondaryText)
+                Text("• Subscriptions, watch history, playlists, and downloads stay on your phone.", style = MaterialTheme.typography.bodySmall, color = palette.secondaryText)
+                Text("• Live lyrics are fetched from LRCLIB only when lyrics are turned on in Settings.", style = MaterialTheme.typography.bodySmall, color = palette.secondaryText)
+                Text("• Open-source software licensed under GPL-3.0.", style = MaterialTheme.typography.bodySmall, color = palette.secondaryText)
             }
         }
-
-        Text(
-            text = "Open-source software licensed under GNU GPL-3.0.",
-            modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
-            style = MaterialTheme.typography.labelSmall,
-            color = TextSecondary,
-            textAlign = TextAlign.Center
-        )
     }
 }

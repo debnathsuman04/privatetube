@@ -2,15 +2,19 @@ package com.privatetube.app.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-val AmoledBlack = Color(0xFF000000)
-val GlassSurface = Color(0xFF141414)
-val GlassBorder = Color(0x1AFFFFFF) // 10% white hairline
-val GlassOverlay = Color(0x0FFFFFFF) // 6% white tint
+// Neutral dark baseline constants (never a fixed forest-green/teal scheme)
+val PrimaryBackground = Color(0xFF0F0F0F)
+val SecondaryBackground = Color(0xFF171717)
+val TextPrimary = Color(0xFFF5F5F5)
+val TextSecondary = Color(0xFFB8B8B8)
+val ErrorRed = Color(0xFFD96B6B)
 
-val WarmAmber = Color(0xFFF5A623)
-val WarmAmberContainer = Color(0x33F5A623)
-val OnWarmAmber = Color(0xFF140D00)
+val FrostedGlass = Color(0x3D171717)
+val FrostedGlassLight = Color(0x26F5F5F5)
+val GlassSurface = SecondaryBackground
+val GlassBorder = Color(0x24F5F5F5)
 
-val TextPrimary = Color(0xFFFFFFFF)
-val TextSecondary = Color(0xFFA1A1AA)
-val ErrorRed = Color(0xFFFF5C5C)
+// Compatibility aliases
+val AmoledBlack = PrimaryBackground
+val WarmAmber = Color(0xFFD0D4DA)
+val OnWarmAmber = PrimaryBackground

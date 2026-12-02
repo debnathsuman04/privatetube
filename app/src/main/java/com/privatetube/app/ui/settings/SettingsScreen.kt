@@ -1,6 +1,7 @@
 package com.privatetube.app.ui.settings
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -33,14 +34,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.privatetube.app.BuildConfig
 import com.privatetube.app.data.preferences.AppSettingsState
 import com.privatetube.app.data.preferences.PlaybackPreferences
-import com.privatetube.app.ui.theme.GlassBorder
-import com.privatetube.app.ui.theme.GlassSurface
-import com.privatetube.app.ui.theme.OnWarmAmber
-import com.privatetube.app.ui.theme.TextPrimary
-import com.privatetube.app.ui.theme.TextSecondary
-import com.privatetube.app.ui.theme.WarmAmber
+import com.privatetube.app.ui.theme.LocalAmbientPalette
 import kotlinx.coroutines.launch
 
 @Composable
@@ -48,6 +45,7 @@ fun SettingsScreen(
     onOpenAbout: () -> Unit,
     onOpenBackup: () -> Unit
 ) {
+    val palette = LocalAmbientPalette.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val prefs = remember { PlaybackPreferences(context) }
@@ -59,13 +57,13 @@ fun SettingsScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .background(palette.background)
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .padding(horizontal = 20.dp, vertical = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Text("Settings", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        Text("Profile & Settings", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Medium, color = palette.primaryText)
 
-        // Data Saver & Network
         SettingsCard("Data & Downloads") {
             ToggleRow(
                 title = "Data Saver",
@@ -81,129 +79,98 @@ fun SettingsScreen(
             )
         }
 
-        // Selectable Audio Bitrate (64-320 kbps)
-        SettingsCard("Target Audio Bitrate (Best Available Match)") {
-            Text(
-                text = if (settings.dataSaverEnabled) "Data Saver is ON — lowest available bitrate is enforced."
-                else "Target: ${settings.targetAudioBitrateKbps} kbps (picks closest real YouTube stream <= target).",
-                style = MaterialTheme.typography.bodySmall,
-                color = TextSecondary
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
+        SettingsCard("Audio & Video Quality") {
+            Text("Target Audio Bitrate (${settings.targetAudioBitrateKbps} kbps)", style = MaterialTheme.typography.bodyMedium, color = palette.primaryText)
+            Text("Picks the closest available stream at or below your target.", style = MaterialTheme.typography.labelSmall, color = palette.secondaryText)
+            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 bitrateSteps.forEach { kbps ->
-                    val active = settings.targetAudioBitrateKbps == kbps
+                    val selected = settings.targetAudioBitrateKbps == kbps
                     AssistChip(
                         onClick = { scope.launch { prefs.setTargetAudioBitrateKbps(kbps) } },
-                        label = { Text("${kbps}k", color = if (active) OnWarmAmber else TextPrimary) },
-                        colors = AssistChipDefaults.assistChipColors(containerColor = if (active) WarmAmber else GlassSurface),
-                        border = BorderStroke(1.dp, if (active) WarmAmber else GlassBorder)
+                        label = { Text("${kbps}k") },
+                        shape = RoundedCornerShape(12.dp),
+                        colors = AssistChipDefaults.assistChipColors(
+                            containerColor = if (selected) palette.controlHighlight else palette.background,
+                            labelColor = if (selected) palette.primaryText else palette.secondaryText
+                        ),
+                        border = BorderStroke(1.dp, if (selected) palette.primaryAccent else palette.glassBorder)
                     )
                 }
             }
-        }
-
-        // Max Video Resolution
-        SettingsCard("Max Video Resolution") {
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
+            Text("Max Video Resolution (${settings.maxResolution}p)", style = MaterialTheme.typography.bodyMedium, color = palette.primaryText)
+            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 resolutionSteps.forEach { h ->
-                    val active = settings.maxResolution == h
+                    val selected = settings.maxResolution == h
                     AssistChip(
                         onClick = { scope.launch { prefs.setMaxResolution(h) } },
-                        label = { Text("${h}p", color = if (active) OnWarmAmber else TextPrimary) },
-                        colors = AssistChipDefaults.assistChipColors(containerColor = if (active) WarmAmber else GlassSurface),
-                        border = BorderStroke(1.dp, if (active) WarmAmber else GlassBorder)
+                        label = { Text("${h}p") },
+                        shape = RoundedCornerShape(12.dp),
+                        colors = AssistChipDefaults.assistChipColors(
+                            containerColor = if (selected) palette.controlHighlight else palette.background,
+                            labelColor = if (selected) palette.primaryText else palette.secondaryText
+                        ),
+                        border = BorderStroke(1.dp, if (selected) palette.primaryAccent else palette.glassBorder)
                     )
                 }
             }
         }
 
-        // Privacy & Feed
-        SettingsCard("Privacy & Feed") {
+        SettingsCard("Privacy & Lyrics") {
             ToggleRow(
                 title = "Show synced lyrics",
-                subtitle = "Fetches live lyrics from LRCLIB using the cleaned song title. Turn off to disable all LRCLIB requests.",
+                subtitle = "Fetches timed lyrics from LRCLIB while playing. Turn off to disable all lyrics requests.",
                 checked = settings.showSyncedLyrics,
                 onCheckedChange = { scope.launch { prefs.setShowSyncedLyrics(it) } }
             )
-            ToggleRow(
-                title = "Hide Shorts in feeds",
-                subtitle = "Filters out videos 60 seconds or shorter from Home feeds.",
-                checked = settings.hideShorts,
-                onCheckedChange = { scope.launch { prefs.setHideShorts(it) } }
-            )
         }
 
-        // Shortcuts
-        Card(
-            modifier = Modifier.fillMaxWidth().clickable { onOpenBackup() },
-            shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(containerColor = GlassSurface),
-            border = BorderStroke(1.dp, GlassBorder)
-        ) {
-            Row(modifier = Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("Backup & Restore", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
-                Icon(Icons.Default.ChevronRight, contentDescription = null, tint = WarmAmber)
-            }
-        }
-
-        Card(
-            modifier = Modifier.fillMaxWidth().clickable { onOpenAbout() },
-            shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(containerColor = GlassSurface),
-            border = BorderStroke(1.dp, GlassBorder)
-        ) {
-            Row(modifier = Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Column {
-                    Text("About PrivateTube", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
-                    Text("Suman ❤️ Pragati", style = MaterialTheme.typography.labelSmall, color = WarmAmber)
-                }
-                Icon(Icons.Default.ChevronRight, contentDescription = null, tint = WarmAmber)
-            }
+        SettingsCard("Library & App") {
+            LinkRow("Backup & Import", "Export or restore subscriptions, history, and playlists", onOpenBackup)
+            LinkRow("About PrivateTube", "Version ${BuildConfig.VERSION_NAME} • Philosophy & privacy", onOpenAbout)
         }
     }
 }
 
 @Composable
 private fun SettingsCard(title: String, content: @Composable () -> Unit) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = GlassSurface),
-        border = BorderStroke(1.dp, GlassBorder)
-    ) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(title, style = MaterialTheme.typography.labelLarge, color = WarmAmber, fontWeight = FontWeight.Bold)
+    val palette = LocalAmbientPalette.current
+    Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = palette.cardBackground), border = BorderStroke(1.dp, palette.glassBorder)) {
+        Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(title, style = MaterialTheme.typography.titleSmall, color = palette.primaryAccent, fontWeight = FontWeight.SemiBold)
             content()
         }
     }
 }
 
 @Composable
-private fun ToggleRow(
-    title: String,
-    subtitle: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+private fun ToggleRow(title: String, subtitle: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    val palette = LocalAmbientPalette.current
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyMedium, color = palette.primaryText)
+            Text(subtitle, style = MaterialTheme.typography.labelSmall, color = palette.secondaryText)
         }
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(checkedThumbColor = OnWarmAmber, checkedTrackColor = WarmAmber)
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = palette.background,
+                checkedTrackColor = palette.primaryAccent,
+                uncheckedThumbColor = palette.secondaryText,
+                uncheckedTrackColor = palette.background
+            )
         )
+    }
+}
+
+@Composable
+private fun LinkRow(title: String, subtitle: String, onClick: () -> Unit) {
+    val palette = LocalAmbientPalette.current
+    Row(modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyMedium, color = palette.primaryText)
+            Text(subtitle, style = MaterialTheme.typography.labelSmall, color = palette.secondaryText)
+        }
+        Icon(Icons.Default.ChevronRight, contentDescription = null, tint = palette.secondaryText)
     }
 }

@@ -14,10 +14,12 @@ import androidx.work.CoroutineWorker
 import androidx.work.ForegroundInfo
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import com.privatetube.app.data.extractor.ExtractorInitializer
 import com.privatetube.app.data.extractor.YouTubeRepository
 import com.privatetube.app.data.local.PrivateTubeDatabase
 import com.privatetube.app.domain.model.ExtractorResult
 import com.privatetube.app.player.StreamResolver
+import kotlinx.coroutines.runBlocking
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -41,14 +43,25 @@ class DownloadWorker(
         val tempDir = File(applicationContext.cacheDir, "dl_$downloadId").apply { mkdirs() }
 
         return try {
-            setForeground(createForegroundInfo(downloadId, title, 0))
-            dao.updateStatus(downloadId, "RUNNING", 0)
+            ExtractorInitializer.ensureInitialized()
+            runCatching { setForeground(createForegroundInfo(downloadId, title, 0)) }
+            dao.updateStatus(downloadId, "RUNNING", 1)
 
             val details = when (val res = YouTubeRepository.shared.getVideoDetails(videoUrl, forceRefresh = true)) {
                 is ExtractorResult.Success -> res.data
                 is ExtractorResult.Error -> {
                     dao.updateStatus(downloadId, "FAILED", 0, errorMessage = res.error.userMessage)
                     return Result.failure()
+                }
+            }
+
+            var lastDbPct = 1
+            fun reportProgress(pct: Int) {
+                val clamped = pct.coerceIn(1, 99)
+                if (clamped >= lastDbPct + 4 || clamped == 99) {
+                    lastDbPct = clamped
+                    runCatching { setForegroundAsync(createForegroundInfo(downloadId, title, clamped)) }
+                    runCatching { runBlocking { dao.updateStatus(downloadId, "RUNNING", clamped) } }
                 }
             }
 
@@ -64,10 +77,9 @@ class DownloadWorker(
                 finalMime = mime
                 finalFile = File(tempDir, finalFileName)
                 downloader.downloadStreamToFile(audio.url, finalFile, isCancelled = { isStopped }) { pct ->
-                    setForegroundAsync(createForegroundInfo(downloadId, title, pct))
+                    reportProgress(pct)
                 }
             } else {
-                // Prefer MP4 H.264 video-only + M4A audio for reliable native MediaMuxer muxing
                 val mp4Video = details.videoOnlyStreams
                     .filter { it.mimeType.contains("mp4", ignoreCase = true) && it.height in 1..maxHeight }
                     .maxByOrNull { it.height }
@@ -83,18 +95,19 @@ class DownloadWorker(
                     val tempVideo = File(tempDir, "video.mp4")
                     val tempAudio = File(tempDir, "audio.m4a")
                     downloader.downloadStreamToFile(mp4Video.url, tempVideo, isCancelled = { isStopped }) { pct ->
-                        setForegroundAsync(createForegroundInfo(downloadId, title, (pct * 0.65f).toInt()))
+                        reportProgress((pct * 0.65f).toInt())
                     }
                     downloader.downloadStreamToFile(m4aAudio.url, tempAudio, isCancelled = { isStopped }) { pct ->
-                        setForegroundAsync(createForegroundInfo(downloadId, title, 65 + (pct * 0.25f).toInt()))
+                        reportProgress(65 + (pct * 0.25f).toInt())
                     }
                     if (isStopped) throw InterruptedException("Cancelled before mux")
+                    reportProgress(95)
                     VideoMuxer.muxMp4(tempVideo, tempAudio, finalFile)
                 } else {
                     val prog = details.progressiveStreams.maxByOrNull { it.height }
                         ?: throw IllegalStateException("No downloadable MP4 stream found")
                     downloader.downloadStreamToFile(prog.url, finalFile, isCancelled = { isStopped }) { pct ->
-                        setForegroundAsync(createForegroundInfo(downloadId, title, pct))
+                        reportProgress(pct)
                     }
                 }
             }
@@ -127,7 +140,7 @@ class DownloadWorker(
                 ?: throw IllegalStateException("Could not create MediaStore entry")
             resolver.openOutputStream(uri)?.use { out ->
                 FileInputStream(sourceFile).use { it.copyTo(out) }
-            }
+            } ?: throw IllegalStateException("Could not open MediaStore output stream")
             values.clear()
             values.put(MediaStore.Downloads.IS_PENDING, 0)
             resolver.update(uri, values, null, null)

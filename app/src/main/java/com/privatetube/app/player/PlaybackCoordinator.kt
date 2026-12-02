@@ -11,6 +11,8 @@ data class PlayerUiState(
     val currentIndex: Int = -1,
     val currentDetails: VideoDetails? = null,
     val playbackMode: PlaybackMode = PlaybackMode.VIDEO,
+    val isShuffleEnabled: Boolean = false,
+    val repeatMode: RepeatMode = RepeatMode.OFF,
     val maxResolution: Int = 1080,
     val playbackSpeed: Float = 1.0f,
     val targetAudioBitrateKbps: Int = 128,
@@ -31,8 +33,18 @@ data class PlayerUiState(
     val currentItem: VideoSummary? get() = queue.getOrNull(currentIndex)
     val previousItem: VideoSummary? get() = queue.getOrNull(currentIndex - 1)
     val nextItem: VideoSummary? get() = queue.getOrNull(currentIndex + 1)
-    val hasNext: Boolean get() = currentIndex in 0 until (queue.size - 1)
-    val hasPrevious: Boolean get() = currentIndex > 0
+    val hasNext: Boolean
+        get() = when {
+            queue.isEmpty() -> false
+            (repeatMode == RepeatMode.ALL || isShuffleEnabled) && queue.size > 1 -> true
+            else -> currentIndex in 0 until (queue.size - 1)
+        }
+    val hasPrevious: Boolean
+        get() = when {
+            queue.isEmpty() -> false
+            repeatMode == RepeatMode.ALL && queue.size > 1 -> true
+            else -> currentIndex > 0
+        }
 }
 
 object PlaybackCoordinator {
@@ -51,6 +63,8 @@ object PlaybackCoordinator {
         fun skipPrevious()
         fun selectQueueIndex(index: Int)
         fun togglePlaybackMode()
+        fun toggleShuffle()
+        fun cycleRepeatMode()
         fun setMaxResolution(height: Int)
         fun setPlaybackSpeed(speed: Float)
         fun setEqualizerEnabled(enabled: Boolean)
@@ -73,6 +87,8 @@ object PlaybackCoordinator {
     fun skipPrevious() = serviceCallback?.skipPrevious()
     fun selectQueueIndex(index: Int) = serviceCallback?.selectQueueIndex(index)
     fun togglePlaybackMode() = serviceCallback?.togglePlaybackMode()
+    fun toggleShuffle() = serviceCallback?.toggleShuffle()
+    fun cycleRepeatMode() = serviceCallback?.cycleRepeatMode()
     fun setMaxResolution(height: Int) = serviceCallback?.setMaxResolution(height)
     fun setPlaybackSpeed(speed: Float) = serviceCallback?.setPlaybackSpeed(speed)
     fun setEqualizerEnabled(enabled: Boolean) = serviceCallback?.setEqualizerEnabled(enabled)

@@ -4,15 +4,41 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+    <!-- Warm misty bronze rising sun behind mountain horizon -->
     <path
-        android:fillColor="#1A140A"
-        android:pathData="M54,22 A32,32 0 1,1 53.99,22 Z" />
+        android:fillColor="#7E6554"
+        android:pathData="M50,52 A14,14 0 0,1 78,52 Z" />
+
+    <!-- Muted teal tranquil mountain horizon -->
     <path
-        android:fillColor="#00000000"
-        android:strokeColor="#F5A623"
-        android:strokeWidth="3.5"
-        android:pathData="M54,24 A30,30 0 1,1 53.99,24 Z" />
+        android:fillColor="#457474"
+        android:pathData="M48,54 L59,43 L66,48 L72,44 L80,54 Z" />
+
+    <!-- Subtle deep forest reflection under wave -->
     <path
-        android:fillColor="#F5A623"
-        android:pathData="M45,39 C45,37.2 47,36.1 48.5,37.1 L69.5,51.6 C70.8,52.5 70.8,54.5 69.5,55.4 L48.5,69.9 C47,70.9 45,69.8 45,68 Z" />
+        android:strokeColor="#142F2D"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M28,54 L34,54 C36,64 39,64 41,54 C43,44 46,72 48,54" />
+
+    <!-- Crisp soft-ivory flowing sound wave merging into horizon -->
+    <path
+        android:strokeColor="#F5F5F5"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M26,54 L33,54 C35.5,39 39,39 41,54 C43,67 46,34 48.5,54 L82,54" />
+
+    <!-- Organic warm bronze leaf curve beneath horizon -->
+    <path
+        android:fillColor="#7E6554"
+        android:pathData="M53,73 C56,62 68,59 79,59 C76,69 66,76 53,73 Z" />
+
+    <!-- Negative-space leaf vein -->
+    <path
+        android:strokeColor="#0F0F0F"
+        android:strokeWidth="1.8"
+        android:strokeLineCap="round"
+        android:pathData="M55,71.5 L72,62.5" />
 </vector>

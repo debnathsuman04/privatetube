@@ -4,7 +4,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,10 +11,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -26,13 +21,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.privatetube.app.ui.theme.AmoledBlack
-import com.privatetube.app.ui.theme.TextPrimary
-import com.privatetube.app.ui.theme.TextSecondary
-import com.privatetube.app.ui.theme.WarmAmber
+import androidx.compose.ui.unit.sp
+import com.privatetube.app.ui.theme.LocalAmbientPalette
+import com.privatetube.app.ui.theme.PrivateTubeLogoMark
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Calendar
@@ -48,14 +42,15 @@ fun timeGreeting(): String {
 
 @Composable
 fun WelcomeOverlay(onFinished: () -> Unit) {
-    val scale = remember { Animatable(0.84f) }
+    val palette = LocalAmbientPalette.current
+    val scale = remember { Animatable(0.88f) }
     val alpha = remember { Animatable(0f) }
 
     LaunchedEffect(Unit) {
-        launch { scale.animateTo(1f, tween(520, easing = FastOutSlowInEasing)) }
-        alpha.animateTo(1f, tween(420))
-        delay(550L)
-        alpha.animateTo(0f, tween(280))
+        launch { scale.animateTo(1f, tween(560, easing = FastOutSlowInEasing)) }
+        alpha.animateTo(1f, tween(440))
+        delay(560L)
+        alpha.animateTo(0f, tween(320))
         onFinished()
     }
 
@@ -63,7 +58,7 @@ fun WelcomeOverlay(onFinished: () -> Unit) {
         modifier = Modifier
             .fillMaxSize()
             .background(
-                Brush.verticalGradient(listOf(Color(0xFF1A1205), AmoledBlack, AmoledBlack))
+                Brush.verticalGradient(listOf(palette.atmosphereTop, palette.background, palette.background))
             )
             .alpha(alpha.value),
         contentAlignment = Alignment.Center
@@ -73,39 +68,27 @@ fun WelcomeOverlay(onFinished: () -> Unit) {
             verticalArrangement = Arrangement.Center,
             modifier = Modifier.scale(scale.value)
         ) {
-            Box(
-                modifier = Modifier
-                    .size(86.dp)
-                    .background(Color(0xFF1A140A), CircleShape)
-                    .border(2.5.dp, WarmAmber, CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Default.PlayArrow,
-                    contentDescription = "PrivateTube",
-                    tint = WarmAmber,
-                    modifier = Modifier.size(48.dp)
-                )
-            }
-            Spacer(modifier = Modifier.height(18.dp))
-            Text(
-                text = timeGreeting(),
-                style = MaterialTheme.typography.headlineSmall,
-                color = TextPrimary,
-                fontWeight = FontWeight.Bold
-            )
-            Spacer(modifier = Modifier.height(4.dp))
+            PrivateTubeLogoMark(modifier = Modifier.size(104.dp))
+            Spacer(modifier = Modifier.height(16.dp))
             Text(
                 text = "PrivateTube",
-                style = MaterialTheme.typography.titleMedium,
-                color = WarmAmber,
-                fontWeight = FontWeight.SemiBold
+                style = MaterialTheme.typography.headlineSmall.copy(
+                    letterSpacing = 2.5.sp,
+                    fontWeight = FontWeight.Light
+                ),
+                color = palette.primaryText
             )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = "Ad-free • Private • Fast",
+                text = timeGreeting(),
+                style = MaterialTheme.typography.titleMedium.copy(fontFamily = FontFamily.Serif),
+                color = palette.secondaryText
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Enter the atmosphere of the music",
                 style = MaterialTheme.typography.labelMedium,
-                color = TextSecondary
+                color = palette.secondaryText.copy(alpha = 0.78f)
             )
         }
     }

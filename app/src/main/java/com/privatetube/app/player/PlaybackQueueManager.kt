@@ -1,24 +1,43 @@
 package com.privatetube.app.player
 
 import com.privatetube.app.domain.model.VideoSummary
+import kotlin.random.Random
+
+enum class RepeatMode {
+    OFF,
+    ALL,
+    ONE
+}
 
 data class QueueState(
     val items: List<VideoSummary> = emptyList(),
     val currentIndex: Int = -1,
-    val playbackMode: PlaybackMode = PlaybackMode.VIDEO
+    val playbackMode: PlaybackMode = PlaybackMode.VIDEO,
+    val isShuffleEnabled: Boolean = false,
+    val repeatMode: RepeatMode = RepeatMode.OFF
 ) {
     val currentItem: VideoSummary?
         get() = items.getOrNull(currentIndex)
 
     val hasNext: Boolean
-        get() = currentIndex in 0 until (items.size - 1)
+        get() = when {
+            items.isEmpty() -> false
+            repeatMode == RepeatMode.ALL && items.size > 1 -> true
+            isShuffleEnabled && items.size > 1 -> true
+            else -> currentIndex in 0 until (items.size - 1)
+        }
 
     val hasPrevious: Boolean
-        get() = currentIndex > 0
+        get() = when {
+            items.isEmpty() -> false
+            repeatMode == RepeatMode.ALL && items.size > 1 -> true
+            else -> currentIndex > 0
+        }
 }
 
 class PlaybackQueueManager(
-    initialMode: PlaybackMode = PlaybackMode.VIDEO
+    initialMode: PlaybackMode = PlaybackMode.VIDEO,
+    private val random: Random = Random.Default
 ) {
     private var state = QueueState(playbackMode = initialMode)
 
@@ -26,6 +45,21 @@ class PlaybackQueueManager(
 
     fun setPlaybackMode(mode: PlaybackMode): QueueState {
         state = state.copy(playbackMode = mode)
+        return state
+    }
+
+    fun toggleShuffle(): QueueState {
+        state = state.copy(isShuffleEnabled = !state.isShuffleEnabled)
+        return state
+    }
+
+    fun cycleRepeatMode(): QueueState {
+        val next = when (state.repeatMode) {
+            RepeatMode.OFF -> RepeatMode.ALL
+            RepeatMode.ALL -> RepeatMode.ONE
+            RepeatMode.ONE -> RepeatMode.OFF
+        }
+        state = state.copy(repeatMode = next)
         return state
     }
 
@@ -60,14 +94,34 @@ class PlaybackQueueManager(
     }
 
     fun skipNext(): QueueState {
-        if (!state.hasNext) return state
-        state = state.copy(currentIndex = state.currentIndex + 1)
+        if (state.items.isEmpty()) return state
+        if (state.isShuffleEnabled && state.items.size > 1) {
+            val candidates = state.items.indices.filter { it != state.currentIndex }
+            val picked = candidates[random.nextInt(candidates.size)]
+            state = state.copy(currentIndex = picked)
+            return state
+        }
+        if (state.currentIndex in 0 until (state.items.size - 1)) {
+            state = state.copy(currentIndex = state.currentIndex + 1)
+            return state
+        }
+        if (state.repeatMode == RepeatMode.ALL && state.items.size > 1) {
+            state = state.copy(currentIndex = 0)
+            return state
+        }
         return state
     }
 
     fun skipPrevious(): QueueState {
-        if (!state.hasPrevious) return state
-        state = state.copy(currentIndex = state.currentIndex - 1)
+        if (state.items.isEmpty()) return state
+        if (state.currentIndex > 0) {
+            state = state.copy(currentIndex = state.currentIndex - 1)
+            return state
+        }
+        if (state.repeatMode == RepeatMode.ALL && state.items.size > 1) {
+            state = state.copy(currentIndex = state.items.lastIndex)
+            return state
+        }
         return state
     }
 
