@@ -10,7 +10,7 @@
 - **Status:** Complete (`v0.3.0` — verified on device)
 
 ## Phase 4 — Local-First Storage & Backups
-- **Status:** In Progress — Implemented with all 6 corrections + adaptive app icon; awaiting push & green CI before tagging `v0.4.0`
+- **Status:** Complete (`v0.4.0` — green CI with Room v1, validated scoped SAF backups, throttled history, and adaptive icon)
 - **Implemented:**
   - Room `PrivateTubeDatabase` v1 (`exportSchema = true`, zero `@Parcelize`): `subscriptions`, `history`, `local_playlists`, `playlist_items` (FK CASCADE + unique index).
   - Atomic validate-before-wipe restore (`BackupSerializer` -> `ParsedBackup` -> `BackupRestoreManager` -> scoped `@Transaction` DAO `replaceSubscriptions` vs `replaceFullLibrary`).
