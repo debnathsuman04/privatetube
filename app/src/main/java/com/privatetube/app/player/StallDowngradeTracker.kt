@@ -36,7 +36,7 @@ class StallDowngradeTracker(
                 .filter { it in 1 until currentHeight }
                 .distinct()
                 .sortedDescending()
-            if (distinctLower.isNotEmpty()) return distinctLower.first()
+            if (availableHeights.isNotEmpty()) return distinctLower.firstOrNull()
             return STANDARD_LADDER.firstOrNull { it < currentHeight }
         }
     }

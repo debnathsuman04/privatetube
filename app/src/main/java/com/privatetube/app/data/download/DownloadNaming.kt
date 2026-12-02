@@ -6,9 +6,7 @@ object DownloadNaming {
             .replace(Regex("[\\u0000-\\u001F\\u007F]"), " ")
             .replace(Regex("[\\\\/:*?\"<>|]"), " ")
             .replace(Regex("\\s+"), " ")
-            .trim()
-            .trim('.')
-            .trim()
+            .trim { it == '.' || it.isWhitespace() }
             .take(64)
             .ifBlank { "PrivateTube_Media" }
         val ext = extension
