@@ -149,8 +149,8 @@ fun PlayerScreen(
         }
         lyricsState = LyricsState.Loading
         lyricsState = LyricsRepository.shared.fetchLyrics(
-            rawTitle = activeItem.title,
-            channelName = activeItem.uploaderName
+            title = activeItem.title,
+            artist = activeItem.uploaderName
         )
     }
 
