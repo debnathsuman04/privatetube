@@ -7,7 +7,7 @@
 - **Status:** Complete (`v0.2.0` — live search and 1080p stream resolution verified on device)
 
 ## Phase 3 — Playback, Background Audio, Queue, PiP & About Page
-- **Status:** In Progress — Hardening fixes packaged; awaiting push & green CI before tagging `v0.3.0`
+- **Status:** Complete (`v0.3.0` — green CI with dual-track 403 recovery, dynamic PiP, retry-exhausted UI, and About page)
 - **Implemented:**
   - `FastHttpClient` + 15-minute `StreamInfo` cache + low-latency Media3 `DefaultLoadControl` + `YouTubeDataSourceFactory` (2 MB range-chunked OkHttp).
   - `StreamResolver` (H.264/VP9 > AV1, adaptive pair -> progressive 360p fallback, Live HLS/DASH direct manifest, Audio-only).
