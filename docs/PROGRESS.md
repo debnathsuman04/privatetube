@@ -1,11 +1,17 @@
 # Build Progress
 
 ## Phase 1 — Repo, Signing & CI/CD
-- **Status:** Ready for GitHub upload & first CI run
-- **Decisions:**
-  - Package ID set to `com.privatetube.app` (can be changed before first release).
-  - Pinned AGP `9.5.0` (built-in Kotlin `2.2.10`), Gradle `9.6.0`, Compose BOM `2026.09.00`, Media3 `1.11.1`, Room `2.8.5`, DataStore `1.3.0`, OkHttp `5.5.1`, Coil `3.6.3`, `NewPipeExtractor v0.26.5`, and `desugar_jdk_libs_nio 2.1.5`.
-  - Added `check-extractor.yml` as a weekly fallback because Dependabot does not always resolve JitPack-hosted GitHub tags reliably.
-  - Initialized `ui/theme/` with blended 3-style tokens (`#000000` AMOLED, `#141414` glass cards, `#F5A623` Warm Amber).
-- **Known Issues / Next:**
-  - Upload to GitHub, add the 4 signing secrets, push tag `v0.1.0`, and verify green CI + signed APK installation on phone.
+- **Status:** Complete (`v0.1.0` green CI, signed APK verified on phone)
+- **Notes:** Bumped `compileSdk` to `37`, Kotlin to `2.4.21`, and added R8 `-dontwarn` rules for Rhino desktop JDK refs.
+
+## Phase 2 — Extractor Bridge
+- **Status:** Built & ready for CI + on-device search test (`v0.2.0`)
+- **Built:**
+  - `OkHttpDownloader` (30s timeouts, localization headers, HTTP 429 -> `ReCaptchaException`).
+  - `ExtractorInitializer` (configurable country/language `NewPipe.init`).
+  - `YouTubeModels` (clean domain models + sealed `ExtractorResult` / `ExtractorError`).
+  - `ExtractorErrorMapper` (Network, BotCheck, AgeRestricted, Unavailable, Unknown).
+  - `NewPipeYouTubeDataSource` + `YouTubeRepository` (Search, StreamInfo, Channel videos tab, Playlist, Related items on `Dispatchers.IO`).
+  - Phase 2 AMOLED Search & Stream Inspector screen in `MainActivity.kt` for live phone testing.
+  - Unit tests (`OkHttpDownloaderTest`, `YouTubeRepositoryTest`) + updated `ExtractorSmokeTest`.
+- **Next:** Phase 3 — Playback & Background Audio (Media3 + `PlaybackService` + `StreamResolver` + PiP + Queue).

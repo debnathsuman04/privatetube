@@ -5,8 +5,8 @@ plugins {
     alias(libs.plugins.androidx.room)
 }
 
-val appVersionName = providers.gradleProperty("versionName").orElse("0.1.0-dev").get()
-val appVersionCode = providers.gradleProperty("versionCode").map { it.toInt() }.orElse(1).get()
+val appVersionName = providers.gradleProperty("versionName").orElse("0.2.0-dev").get()
+val appVersionCode = providers.gradleProperty("versionCode").map { it.toInt() }.orElse(200).get()
 
 val keystoreFile = file("release.keystore")
 val hasReleaseSigning = keystoreFile.exists() &&
@@ -92,6 +92,7 @@ dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.ktx)
+    implementation(libs.kotlinx.coroutines.android)
 
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)
@@ -120,4 +121,5 @@ dependencies {
     implementation(libs.coil.network.okhttp)
 
     testImplementation(libs.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
 }
