@@ -97,6 +97,7 @@ fun PrivateTubeTheme(
     CompositionLocalProvider(LocalAmbientPalette provides animatedPalette) {
         MaterialTheme(
             colorScheme = colorScheme,
+            typography = PrivateTubeTypography,
             content = content
         )
     }

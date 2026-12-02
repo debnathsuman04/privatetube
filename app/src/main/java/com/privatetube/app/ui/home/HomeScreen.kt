@@ -141,11 +141,10 @@ fun HomeScreen(
             }
             isLoadingFeed = true
             feedMessage = null
-            when (val res = YouTubeRepository.shared.search("ambient nature peaceful music")) {
-                is ExtractorResult.Success -> {
-                    trendingItems = res.data.filterIsInstance<SearchResultItem.Video>().map { it.summary }.take(12)
-                }
-                is ExtractorResult.Error -> feedMessage = res.error.userMessage
+            val realTrending = FeedAggregator.shared.loadTrending(settings.hideShorts, force)
+            trendingItems = realTrending
+            if (realTrending.isEmpty()) {
+                feedMessage = "Could not load YouTube Trending right now. Tap Refresh to retry."
             }
             isLoadingFeed = false
         }
@@ -557,7 +556,7 @@ private fun AmbientTrackRow(video: VideoSummary, onPlay: () -> Unit, onDownload:
         ) {
             AsyncImage(model = video.thumbnailUrl, contentDescription = video.title, contentScale = ContentScale.Crop, modifier = Modifier.size(64.dp, 48.dp).clip(RoundedCornerShape(10.dp)))
             Column(modifier = Modifier.weight(1f)) {
-                Text(video.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = palette.primaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(video.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Normal, color = palette.primaryText, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = buildString {

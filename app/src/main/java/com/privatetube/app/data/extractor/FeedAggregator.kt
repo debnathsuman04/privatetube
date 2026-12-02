@@ -5,11 +5,17 @@ import android.net.ConnectivityManager
 import com.privatetube.app.domain.model.ExtractorResult
 import com.privatetube.app.domain.model.SearchResultItem
 import com.privatetube.app.domain.model.VideoSummary
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
+import org.schabi.newpipe.extractor.ServiceList
+import org.schabi.newpipe.extractor.kiosk.KioskInfo
+import org.schabi.newpipe.extractor.stream.StreamInfoItem
+import org.schabi.newpipe.extractor.stream.StreamType
 
 object NetworkMeterHelper {
     fun isMetered(context: Context): Boolean {
@@ -86,6 +92,38 @@ class FeedAggregator(
         private const val FEED_CACHE_TTL_MS = 10L * 60L * 1000L
         private const val SHORTS_MAX_SECONDS = 60L
 
+        private suspend fun fetchRealYouTubeTrending(): List<VideoSummary> = withContext(Dispatchers.IO) {
+            val fromKiosk = runCatching {
+                ExtractorInitializer.ensureInitialized()
+                val service = ServiceList.YouTube
+                val kioskUrl = service.kioskList.defaultKioskExtractor.url
+                val info = KioskInfo.getInfo(service, kioskUrl)
+                info.relatedItems
+                    .filterIsInstance<StreamInfoItem>()
+                    .map { item ->
+                        VideoSummary(
+                            url = item.url,
+                            title = item.name.orEmpty(),
+                            uploaderName = item.uploaderName.orEmpty(),
+                            uploaderUrl = item.uploaderUrl,
+                            thumbnailUrl = item.thumbnails.lastOrNull()?.url,
+                            durationSeconds = item.duration,
+                            viewCount = item.viewCount,
+                            isLive = item.streamType == StreamType.LIVE_STREAM ||
+                                item.streamType == StreamType.AUDIO_LIVE_STREAM
+                        )
+                    }
+            }.getOrDefault(emptyList())
+
+            if (fromKiosk.isNotEmpty()) return@withContext fromKiosk
+
+            // Fallback only if YouTube's Trending Kiosk is unavailable in the current region
+            when (val res = YouTubeRepository.shared.search("top trending music videos")) {
+                is ExtractorResult.Success -> res.data.filterIsInstance<SearchResultItem.Video>().map { it.summary }
+                is ExtractorResult.Error -> emptyList()
+            }
+        }
+
         val shared: FeedAggregator by lazy {
             FeedAggregator(
                 fetchChannelVideos = { url ->
@@ -94,12 +132,7 @@ class FeedAggregator(
                         is ExtractorResult.Error -> emptyList()
                     }
                 },
-                fetchTrendingVideos = {
-                    when (val res = YouTubeRepository.shared.search("trending music documentary tech")) {
-                        is ExtractorResult.Success -> res.data.filterIsInstance<SearchResultItem.Video>().map { it.summary }
-                        is ExtractorResult.Error -> emptyList()
-                    }
-                }
+                fetchTrendingVideos = { fetchRealYouTubeTrending() }
             )
         }
     }
