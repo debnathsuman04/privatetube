@@ -102,6 +102,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -741,15 +742,22 @@ private fun PrivateTubeRoot(
                             playerState.currentItem?.let { active ->
                                 var miniDragY by remember { mutableFloatStateOf(0f) }
                                 val animatedLiftY by animateFloatAsState(
-                                    targetValue = miniDragY.coerceIn(-90f, 0f),
+                                    targetValue = miniDragY.coerceIn(-90f, 110f),
                                     animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
                                     label = "miniPlayerLiftY"
                                 )
                                 val liftScale by animateFloatAsState(
-                                    targetValue = if (miniDragY < -10f) 1.03f else 1.0f,
+                                    targetValue = when {
+                                        miniDragY < -10f -> 1.03f
+                                        miniDragY > 15f -> 0.96f
+                                        else -> 1.0f
+                                    },
                                     animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
                                     label = "miniPlayerScale"
                                 )
+                                val dismissAlpha = if (miniDragY > 0f) {
+                                    (1f - (miniDragY / 130f)).coerceIn(0.25f, 1f)
+                                } else 1f
 
                                 Surface(
                                     modifier = Modifier
@@ -758,19 +766,30 @@ private fun PrivateTubeRoot(
                                         .padding(horizontal = 16.dp, vertical = 6.dp)
                                         .offset { IntOffset(0, animatedLiftY.roundToInt()) }
                                         .scale(liftScale)
+                                        .alpha(dismissAlpha)
                                         .shadow(14.dp, RoundedCornerShape(20.dp))
                                         .pointerInput(Unit) {
                                             detectVerticalDragGestures(
                                                 onDragStart = { miniDragY = 0f },
                                                 onDragCancel = { miniDragY = 0f },
                                                 onDragEnd = {
-                                                    if (miniDragY < -45f) isPlayerExpanded = true
+                                                    when {
+                                                        miniDragY < -45f -> isPlayerExpanded = true
+                                                        miniDragY > 55f -> {
+                                                            isPlayerExpanded = false
+                                                            PlaybackCoordinator.stopAndDismiss()
+                                                        }
+                                                    }
                                                     miniDragY = 0f
                                                 },
                                                 onVerticalDrag = { _, dragAmount ->
-                                                    miniDragY = (miniDragY + dragAmount).coerceIn(-120f, 0f)
+                                                    miniDragY = (miniDragY + dragAmount).coerceIn(-120f, 140f)
                                                     if (miniDragY <= -95f) {
                                                         isPlayerExpanded = true
+                                                        miniDragY = 0f
+                                                    } else if (miniDragY >= 115f) {
+                                                        isPlayerExpanded = false
+                                                        PlaybackCoordinator.stopAndDismiss()
                                                         miniDragY = 0f
                                                     }
                                                 }

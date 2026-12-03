@@ -1,0 +1,2 @@
+• Fixed Up Next & Next button so playing a new track always queues its own related songs (instead of stale tracks from earlier videos)
+• Swipe downward on the floating Mini-Player to smoothly stop playback and dismiss the player bar

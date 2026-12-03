@@ -177,6 +177,8 @@ class PlaybackService : MediaSessionService(), PlaybackCoordinator.ServiceCallba
         flushCurrentWatchPosition()
         recoveryController.resetAttempts(summary.url)
         queueManager.playNow(summary)
+        queueManager.clearUpcoming()
+        syncCoordinatorState()
         loadCurrentQueueItem(resumePositionMs = null, forceRefresh = false)
     }
 
@@ -281,6 +283,32 @@ class PlaybackService : MediaSessionService(), PlaybackCoordinator.ServiceCallba
             exoPlayer.play()
         } else {
             exoPlayer.play()
+        }
+    }
+
+    override fun stopAndDismiss() {
+        flushCurrentWatchPosition()
+        sleepTimerJob?.cancel()
+        sleepTimerJob = null
+        exoPlayer.pause()
+        exoPlayer.stop()
+        exoPlayer.clearMediaItems()
+        currentDetails = null
+        isPlayingLocalFile = false
+        hasStartedPlayingCurrentItem = false
+        sessionMaxResolution = null
+        activeVideoHeight = 0
+        stallTracker.reset()
+        queueManager.clearAll()
+        PlaybackCoordinator.updateState {
+            PlayerUiState(
+                playbackMode = queueManager.currentState().playbackMode,
+                maxResolution = settings.maxResolution,
+                playbackSpeed = settings.playbackSpeed,
+                targetAudioBitrateKbps = settings.targetAudioBitrateKbps,
+                dataSaverEnabled = settings.dataSaverEnabled,
+                equalizerState = it.equalizerState
+            )
         }
     }
 

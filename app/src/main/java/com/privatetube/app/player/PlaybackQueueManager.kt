@@ -144,4 +144,16 @@ class PlaybackQueueManager(
         state = state.copy(items = mutable, currentIndex = newIndex)
         return state
     }
+
+    fun clearUpcoming(): QueueState {
+        if (state.currentIndex !in state.items.indices) return state
+        val kept = state.items.subList(0, state.currentIndex + 1).toList()
+        state = state.copy(items = kept)
+        return state
+    }
+
+    fun clearAll(): QueueState {
+        state = state.copy(items = emptyList(), currentIndex = -1)
+        return state
+    }
 }
