@@ -69,7 +69,6 @@
 | :--- | :--- | :--- |
 | **GitHub Releases** | [Download latest APK](https://github.com/debnathsuman04/privatetube/releases/latest) | Android 8.0+ (API 26+). Signed directly by GitHub Actions CI. |
 | **Obtainium** | Add `https://github.com/debnathsuman04/privatetube` in [Obtainium](https://github.com/ImranR98/Obtainium) | Recommended for automatic update alerts straight from GitHub Releases. |
-| **IzzyOnDroid (F-Droid)** | Submitted ([AppRequest #1024](https://codeberg.org/IzzyOnDroid/repodata/issues/1024)) | Under review — F-Droid install badge will go live once approved. |
 
 ---
 
@@ -171,7 +170,6 @@ Open <strong>Settings → Backup &amp; Restore</strong> to export a local JSON f
 <details>
 <summary><strong>How do I get updates automatically?</strong></summary>
 <br />
-Add this GitHub repo to <a href="https://github.com/ImranR98/Obtainium">Obtainium</a> for one-tap update alerts, or check <a href="https://github.com/debnathsuman04/privatetube/releases/latest">GitHub Releases</a> anytime. IzzyOnDroid (F-Droid) listing is also under review.
 </details>
 
 <details>

@@ -18,6 +18,11 @@ android {
     namespace = "com.privatetube.app"
     compileSdk = libs.versions.compileSdk.get().toInt()
 
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
+    }
+
     defaultConfig {
         applicationId = "com.privatetube.app"
         minSdk = libs.versions.minSdk.get().toInt()
