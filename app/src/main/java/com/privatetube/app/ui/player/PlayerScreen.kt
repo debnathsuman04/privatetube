@@ -406,7 +406,7 @@ fun PlayerScreen(
                                     Surface(
                                         modifier = Modifier.size(40.dp).clip(CircleShape).clickable {
                                             fsInteractionNonce++
-                                            if (player.isPlaying) player.pause() else player.play()
+                                            PlaybackCoordinator.togglePlayPause()
                                         },
                                         shape = CircleShape,
                                         color = palette.controlHighlight,
@@ -1071,7 +1071,7 @@ fun PlayerScreen(
                             Icon(Icons.Default.SkipPrevious, contentDescription = "Previous", tint = palette.primaryText, modifier = Modifier.size(28.dp))
                         }
                         Surface(
-                            modifier = Modifier.size(58.dp).clip(CircleShape).clickable { if (player?.isPlaying == true) player.pause() else player?.play() },
+                            modifier = Modifier.size(58.dp).clip(CircleShape).clickable { PlaybackCoordinator.togglePlayPause() },
                             shape = CircleShape,
                             color = palette.controlHighlight,
                             border = BorderStroke(1.dp, palette.glassBorder)

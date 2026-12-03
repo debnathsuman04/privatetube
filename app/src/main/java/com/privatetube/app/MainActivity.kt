@@ -3,6 +3,7 @@ package com.privatetube.app
 import android.Manifest
 import android.app.PictureInPictureParams
 import android.content.ComponentName
+import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.view.WindowManager
@@ -64,6 +65,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.KeyboardArrowUp
@@ -93,6 +95,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -106,6 +109,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -344,8 +349,37 @@ private fun PrivateTubeRoot(
     val settings by prefs.settingsFlow.collectAsState(initial = AppSettingsState())
     val downloadManager = remember { DownloadManager(context) }
 
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
     var showWelcome by remember { mutableStateOf(true) }
     var activeTab by remember { mutableStateOf(MainTab.HOME) }
+    val tabHistory = remember { mutableStateListOf<MainTab>() }
+
+    fun navigateToTab(target: MainTab) {
+        if (target == activeTab) return
+        keyboardController?.hide()
+        focusManager.clearFocus()
+        if (tabHistory.lastOrNull() != activeTab) {
+            tabHistory.add(activeTab)
+            if (tabHistory.size > 16) tabHistory.removeAt(0)
+        }
+        activeTab = target
+    }
+
+    fun safeTogglePlayPause() {
+        if (PlaybackCoordinator.serviceCallback != null) {
+            PlaybackCoordinator.togglePlayPause()
+        } else {
+            // If Android stopped the service while paused & minimized, restart and resume
+            runCatching { context.startService(Intent(context, PlaybackService::class.java)) }
+            player?.let { p ->
+                if (p.isPlaying) p.pause() else {
+                    if (p.playbackState == Player.STATE_IDLE) p.prepare()
+                    p.play()
+                }
+            }
+        }
+    }
     var showAbout by remember { mutableStateOf(false) }
     var activeChannel by remember { mutableStateOf<Pair<String, String>?>(null) }
     var activeRemotePlaylist by remember { mutableStateOf<Pair<String, String>?>(null) }
@@ -384,6 +418,8 @@ private fun PrivateTubeRoot(
     fun runSearch(customQuery: String? = null) {
         val trimmed = (customQuery ?: query).trim()
         if (trimmed.isEmpty()) return
+        keyboardController?.hide()
+        focusManager.clearFocus()
         if (customQuery != null) query = customQuery
         recentSearches = (listOf(trimmed) + recentSearches.filterNot { it.equals(trimmed, ignoreCase = true) }).take(8)
         scope.launch {
@@ -402,7 +438,7 @@ private fun PrivateTubeRoot(
     }
 
     BackHandler(
-        enabled = isFullscreenVideo || isPlayerExpanded || activeRemotePlaylist != null || activeChannel != null || showAbout
+        enabled = isFullscreenVideo || isPlayerExpanded || activeRemotePlaylist != null || activeChannel != null || showAbout || tabHistory.isNotEmpty() || activeTab != MainTab.HOME
     ) {
         when {
             isFullscreenVideo -> onSetFullscreenVideo(false)
@@ -410,6 +446,8 @@ private fun PrivateTubeRoot(
             activeRemotePlaylist != null -> activeRemotePlaylist = null
             activeChannel != null -> activeChannel = null
             showAbout -> showAbout = false
+            tabHistory.isNotEmpty() -> activeTab = tabHistory.removeAt(tabHistory.lastIndex)
+            activeTab != MainTab.HOME -> activeTab = MainTab.HOME
         }
     }
 
@@ -466,9 +504,9 @@ private fun PrivateTubeRoot(
                                 MainTab.HOME -> HomeScreen(
                                     activeBackdropArtworkUrl = playerState.currentItem?.thumbnailUrl,
                                     onActiveArtworkDetected = onActiveScreenArtworkChanged,
-                                    onOpenSearch = { activeTab = MainTab.SEARCH },
+                                    onOpenSearch = { navigateToTab(MainTab.SEARCH) },
                                     onSearchMood = { moodQuery ->
-                                        activeTab = MainTab.SEARCH
+                                        navigateToTab(MainTab.SEARCH)
                                         runSearch(moodQuery)
                                     },
                                     onPlayVideo = { summary ->
@@ -577,6 +615,8 @@ private fun PrivateTubeRoot(
                                                                 is SearchResultItem.Channel -> {
                                                                     Surface(
                                                                         modifier = Modifier.fillMaxWidth().clickable {
+                                                                            keyboardController?.hide()
+                                                                            focusManager.clearFocus()
                                                                             activeChannel = item.url to item.name
                                                                         },
                                                                         shape = RoundedCornerShape(18.dp),
@@ -599,6 +639,8 @@ private fun PrivateTubeRoot(
                                                                 is SearchResultItem.Playlist -> {
                                                                     Surface(
                                                                         modifier = Modifier.fillMaxWidth().clickable {
+                                                                            keyboardController?.hide()
+                                                                            focusManager.clearFocus()
                                                                             activeRemotePlaylist = item.url to item.name
                                                                         },
                                                                         shape = RoundedCornerShape(16.dp),
@@ -617,6 +659,8 @@ private fun PrivateTubeRoot(
                                                                 is SearchResultItem.Video -> {
                                                                     Surface(
                                                                         modifier = Modifier.fillMaxWidth().clickable {
+                                                                            keyboardController?.hide()
+                                                                            focusManager.clearFocus()
                                                                             PlaybackCoordinator.playVideo(item.summary)
                                                                             isPlayerExpanded = true
                                                                         },
@@ -624,19 +668,50 @@ private fun PrivateTubeRoot(
                                                                         color = palette.cardBackground,
                                                                         border = BorderStroke(1.dp, palette.glassBorder)
                                                                     ) {
-                                                                        Row(modifier = Modifier.padding(10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                                                            AsyncImage(model = item.summary.thumbnailUrl, contentDescription = item.summary.title, contentScale = ContentScale.Crop, modifier = Modifier.size(96.dp, 58.dp).clip(RoundedCornerShape(10.dp)))
+                                                                        Row(modifier = Modifier.padding(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                                            AsyncImage(model = item.summary.thumbnailUrl, contentDescription = item.summary.title, contentScale = ContentScale.Crop, modifier = Modifier.size(88.dp, 54.dp).clip(RoundedCornerShape(10.dp)))
                                                                             Column(modifier = Modifier.weight(1f)) {
                                                                                 Text(item.summary.title, style = MaterialTheme.typography.bodyMedium, color = palette.primaryText, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                                                                 Spacer(modifier = Modifier.height(3.dp))
                                                                                 Text(item.summary.uploaderName, style = MaterialTheme.typography.labelSmall, color = palette.secondaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                                                             }
-                                                                            Button(
-                                                                                onClick = { PlaybackCoordinator.addToQueue(item.summary) },
-                                                                                colors = ButtonDefaults.buttonColors(containerColor = palette.controlHighlight, contentColor = palette.primaryText),
-                                                                                shape = RoundedCornerShape(12.dp),
-                                                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-                                                                            ) { Text("+Q", style = MaterialTheme.typography.labelSmall) }
+                                                                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                                                Surface(
+                                                                                    modifier = Modifier
+                                                                                        .size(38.dp)
+                                                                                        .clip(RoundedCornerShape(12.dp))
+                                                                                        .clickable {
+                                                                                            keyboardController?.hide()
+                                                                                            focusManager.clearFocus()
+                                                                                            PlaybackCoordinator.addToQueue(item.summary)
+                                                                                            Toast.makeText(context, "Added to queue", Toast.LENGTH_SHORT).show()
+                                                                                        },
+                                                                                    shape = RoundedCornerShape(12.dp),
+                                                                                    color = palette.controlHighlight,
+                                                                                    border = BorderStroke(1.dp, palette.glassBorder)
+                                                                                ) {
+                                                                                    Box(contentAlignment = Alignment.Center) {
+                                                                                        Text("+Q", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = palette.primaryText)
+                                                                                    }
+                                                                                }
+                                                                                Surface(
+                                                                                    modifier = Modifier
+                                                                                        .size(38.dp)
+                                                                                        .clip(RoundedCornerShape(12.dp))
+                                                                                        .clickable {
+                                                                                            keyboardController?.hide()
+                                                                                            focusManager.clearFocus()
+                                                                                            triggerDownload(item.summary, "AUDIO")
+                                                                                        },
+                                                                                    shape = RoundedCornerShape(12.dp),
+                                                                                    color = palette.elevatedSurface,
+                                                                                    border = BorderStroke(1.dp, palette.glassBorder)
+                                                                                ) {
+                                                                                    Box(contentAlignment = Alignment.Center) {
+                                                                                        Icon(Icons.Default.Download, contentDescription = "Download audio", tint = palette.primaryAccent, modifier = Modifier.size(18.dp))
+                                                                                    }
+                                                                                }
+                                                                            }
                                                                         }
                                                                     }
                                                                 }
@@ -651,7 +726,7 @@ private fun PrivateTubeRoot(
                                 }
                                 MainTab.PROFILE -> SettingsScreen(
                                     onOpenAbout = { showAbout = true },
-                                    onOpenBackup = { activeTab = MainTab.FAVORITES }
+                                    onOpenBackup = { navigateToTab(MainTab.FAVORITES) }
                                 )
                             }
                         }
@@ -732,7 +807,7 @@ private fun PrivateTubeRoot(
                                                 Text(active.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Serif), color = palette.primaryText)
                                                 Text(active.uploaderName, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall, color = palette.secondaryText)
                                             }
-                                            IconButton(onClick = { if (player?.isPlaying == true) player.pause() else player?.play() }) {
+                                            IconButton(onClick = { safeTogglePlayPause() }) {
                                                 Icon(if (playerState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, contentDescription = "Play/Pause", tint = palette.primaryText)
                                             }
                                             if (playerState.hasNext) {
@@ -753,7 +828,7 @@ private fun PrivateTubeRoot(
                                 }
                             }
 
-                            AmbientBottomBar(activeTab = activeTab, onSelect = { activeTab = it })
+                            AmbientBottomBar(activeTab = activeTab, onSelect = ::navigateToTab)
                         }
                     }
                 }

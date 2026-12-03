@@ -1,0 +1,14 @@
+PrivateTube is a lightweight, ad-free, privacy-first YouTube and ambient music player for Android built with Kotlin, Jetpack Compose, AndroidX Media3, and NewPipeExtractor.
+
+Key Features:
+• Background & Lock-Screen Playback: Keep listening to music, podcasts, and ambience even when your phone screen is locked.
+• Dynamic Artwork-Driven Theme: Automatically extracts colours from the active track's artwork to smoothly adapt the entire app's atmosphere with subtle time-of-day lighting.
+• Landscape Fullscreen Video: Edge-to-edge fullscreen video with a 2.2-second auto-hiding frosted control pill and double-tap ±10s seek.
+• Animated Live Lyrics: Optional timed lyrics powered by LRCLIB with a privacy toggle in Settings.
+• High-Speed Offline Downloads: Multi-connection audio (.m4a/.opus) and native MediaMuxer video (.mp4) downloads saved to Download/PrivateTube/.
+• Local-First & Portable: Subscriptions, watch history, playlists, and equalizer presets stay on your device, with atomic NewPipe-compatible JSON import/export.
+• Zero Trackers: No Google Play Services, no Firebase, no ads, no analytics, and strict HTTPS/TLS 1.2+ networking.
+
+Quick Fix Tips:
+• If YouTube shows a bot check ("Sign in to confirm you're not a bot"), toggle Mobile Data / Airplane Mode for 5 seconds for a fresh IP and tap Retry.
+• To download on mobile data, enable "Download on mobile data" in Profile & Settings.

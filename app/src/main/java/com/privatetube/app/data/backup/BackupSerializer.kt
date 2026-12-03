@@ -91,12 +91,13 @@ object BackupSerializer {
                 }
                 val url = (obj.entries["url"] as? JsonVal.Str)?.value?.trim()
                 val name = (obj.entries["name"] as? JsonVal.Str)?.value?.trim()
-                if (url.isNullOrBlank() || name.isNullOrBlank()) {
-                    return ParsedBackup.Invalid("Invalid YouTube subscription entry (missing url or name) at index $idx.")
+                val safeUrl = sanitizeHttpsUrl(url)
+                if (safeUrl == null || name.isNullOrBlank()) {
+                    return ParsedBackup.Invalid("Invalid YouTube subscription entry (requires https:// url and name) at index $idx.")
                 }
                 validSubs.add(
                     SubscriptionEntity(
-                        channelUrl = url,
+                        channelUrl = safeUrl,
                         name = name,
                         subscribedAtMs = now - idx
                     )

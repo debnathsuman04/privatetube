@@ -262,6 +262,28 @@ class PlaybackService : MediaSessionService(), PlaybackCoordinator.ServiceCallba
         }
     }
 
+    override fun togglePlayPause() {
+        if (exoPlayer.isPlaying) {
+            exoPlayer.pause()
+            return
+        }
+        val current = queueManager.currentState().currentItem
+        val savedPos = PlaybackCoordinator.uiState.value.positionMs.coerceAtLeast(0L)
+        if (exoPlayer.playbackState == Player.STATE_IDLE || exoPlayer.mediaItemCount == 0) {
+            if (current != null && !isPlayingLocalFile) {
+                loadCurrentQueueItem(resumePositionMs = savedPos, forceRefresh = true)
+            } else {
+                exoPlayer.prepare()
+                exoPlayer.play()
+            }
+        } else if (exoPlayer.playbackState == Player.STATE_ENDED) {
+            exoPlayer.seekTo(0L)
+            exoPlayer.play()
+        } else {
+            exoPlayer.play()
+        }
+    }
+
     override fun skipNext() {
         flushCurrentWatchPosition()
         val prevIndex = queueManager.currentState().currentIndex

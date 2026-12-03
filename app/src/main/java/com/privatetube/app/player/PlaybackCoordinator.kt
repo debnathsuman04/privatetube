@@ -61,6 +61,7 @@ object PlaybackCoordinator {
         fun playLocalFile(uriString: String, title: String, uploaderName: String, thumbnailUrl: String?, isAudioOnly: Boolean)
         fun playNext(summary: VideoSummary)
         fun addToQueue(summary: VideoSummary)
+        fun togglePlayPause()
         fun skipNext()
         fun skipPrevious()
         fun selectQueueIndex(index: Int)
@@ -74,7 +75,7 @@ object PlaybackCoordinator {
         fun setEqualizerEnabled(enabled: Boolean)
         fun selectEqualizerPreset(presetIndex: Int)
         fun setEqualizerBandLevel(bandIndex: Int, levelMb: Int)
-    fun dismissQualityDowngradeNotice()
+        fun dismissQualityDowngradeNotice()
         fun retryCurrent()
     }
 
@@ -88,6 +89,7 @@ object PlaybackCoordinator {
         serviceCallback?.playLocalFile(uriString, title, uploaderName, thumbnailUrl, isAudioOnly)
     fun playNext(summary: VideoSummary) = serviceCallback?.playNext(summary)
     fun addToQueue(summary: VideoSummary) = serviceCallback?.addToQueue(summary)
+    fun togglePlayPause() = serviceCallback?.togglePlayPause()
     fun skipNext() = serviceCallback?.skipNext()
     fun skipPrevious() = serviceCallback?.skipPrevious()
     fun selectQueueIndex(index: Int) = serviceCallback?.selectQueueIndex(index)

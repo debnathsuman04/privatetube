@@ -204,8 +204,8 @@ class AudioDownloader(
 
     companion object {
         private const val PROBE_CHUNK_BYTES = 512L * 1024L
-        private const val PARALLEL_CHUNK_BYTES = 1024L * 1024L
-        private const val PARALLEL_WORKERS = 4
-        private const val BUFFER_SIZE = 64 * 1024
+        private const val PARALLEL_CHUNK_BYTES = 2L * 1024L * 1024L
+        private const val PARALLEL_WORKERS = 6
+        private const val BUFFER_SIZE = 128 * 1024
     }
 }

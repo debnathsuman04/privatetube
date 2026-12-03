@@ -1,0 +1,6 @@
+• Dismiss keyboard automatically on Search & playback
+• Smart Back button returns through previous tabs before minimizing
+• Reliable resume after pausing and minimizing the app
+• Faster 6-connection parallel downloads + Download button next to +Q in Search
+• Enforced HTTPS validation on all imported backup URLs
+• Added F-Droid / IzzyOnDroid Fastlane store metadata
