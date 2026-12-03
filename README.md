@@ -6,10 +6,14 @@
 
 **Ad-free YouTube & ambient music player for Android — fast, private, and built with zero trackers.**
 
-[[https://img.shields.io/github/v/release/debnathsuman04/privatetube?style=for-the-badge&color=6750A4&label=Release]](https://github.com/debnathsuman04/privatetube/releases/latest)
-[[https://img.shields.io/badge/Android-8.0%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white]](https://github.com/debnathsuman04/privatetube/releases/latest)
-[[https://img.shields.io/badge/License-GPL--3.0-blue?style=for-the-badge]](LICENSE)
-[[https://img.shields.io/badge/Trackers-Zero-2E7D32?style=for-the-badge]](#security--privacy)
+<p><strong>Crafted by Suman ❤️ Pragati</strong></p>
+
+<p>
+  <a href="https://github.com/debnathsuman04/privatetube/releases/latest"><img src="https://img.shields.io/github/v/release/debnathsuman04/privatetube?style=flat-square&color=6750A4&label=Release" alt="Latest Release" /></a>
+  <a href="https://github.com/debnathsuman04/privatetube/releases/latest"><img src="https://img.shields.io/badge/Android-8.0%2B-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android 8.0+" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-blue?style=flat-square" alt="GPL-3.0" /></a>
+  <a href="#security--privacy"><img src="https://img.shields.io/badge/Trackers-Zero-2E7D32?style=flat-square" alt="Zero Trackers" /></a>
+</p>
 
 [Get the App](#get-the-app) • [Why PrivateTube](#why-privatetube) • [How It Compares](#how-it-compares) • [Security](#security--privacy) • [Build from Source](#build-from-source)
 
