@@ -1,0 +1,2 @@
+- Disabled Google-encrypted APK dependency metadata block for cleaner FOSS & F-Droid builds.
+- Synced default source version metadata for reproducible F-Droid compilation.

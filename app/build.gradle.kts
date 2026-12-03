@@ -5,8 +5,8 @@ plugins {
     alias(libs.plugins.androidx.room)
 }
 
-val appVersionName = providers.gradleProperty("versionName").orElse("6.8.1").get()
-val appVersionCode = providers.gradleProperty("versionCode").map { it.toInt() }.orElse(681).get()
+val appVersionName = providers.gradleProperty("versionName").orElse("6.8.2").get()
+val appVersionCode = providers.gradleProperty("versionCode").map { it.toInt() }.orElse(60802).get()
 
 val keystoreFile = file("release.keystore")
 val hasReleaseSigning = keystoreFile.exists() &&
