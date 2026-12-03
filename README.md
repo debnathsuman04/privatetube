@@ -37,6 +37,10 @@
 <a href="https://github.com/ImranR98/Obtainium">
   <img src="https://img.shields.io/badge/Auto_Updates-Obtainium-6750A4?style=for-the-badge&logo=android&logoColor=white" alt="Track with Obtainium" height="44" />
 </a>
+&nbsp;
+<a href="https://debnathsuman04.github.io/privatetube/">
+  <img src="https://img.shields.io/badge/F--Droid_Repo-Add_to_F--Droid-1976D2?style=for-the-badge&logo=f-droid&logoColor=white" alt="Add to F-Droid" height="44" />
+</a>
 
 </div>
 
@@ -69,6 +73,7 @@
 | :--- | :--- | :--- |
 | **GitHub Releases** | [Download latest APK](https://github.com/debnathsuman04/privatetube/releases/latest) | Android 8.0+ (API 26+). Signed directly by GitHub Actions CI. |
 | **Obtainium** | Add `https://github.com/debnathsuman04/privatetube` in [Obtainium](https://github.com/ImranR98/Obtainium) | Recommended for automatic update alerts straight from GitHub Releases. |
+| **F-Droid Repo** | [Add PrivateTube F-Droid Repo](https://debnathsuman04.github.io/privatetube/) | 1-tap add in F-Droid, Droid-ify, or Neo Store for automatic updates. |
 
 ---
 
