@@ -15,7 +15,7 @@
   <a href="#security--privacy"><img src="https://img.shields.io/badge/Trackers-Zero-2E7D32?style=flat-square" alt="Zero Trackers" /></a>
 </p>
 
-[Get the App](#get-the-app) • [Why PrivateTube](#why-privatetube) • [How It Compares](#how-it-compares) • [Security](#security--privacy) • [Build from Source](#build-from-source)
+[Get the App](#get-the-app) • [Why PrivateTube](#why-privatetube) • [How It Compares](#how-it-compares) • [Security](#security--privacy) • [Permissions](#permissions-explained) • [FAQ](#faq)
 
 <br />
 
@@ -119,7 +119,7 @@
 | **Google account needed** | No | Recommended / required | No |
 | **Offline downloads** | Built-in (6-worker parallel) | Paid + DRM-locked | Not built-in |
 | **Artwork-reactive UI** | Yes (dynamic colour engine) | No | No |
-| **Local encrypted-free backups** | Yes (JSON via SAF) | Cloud-only | No |
+| **Local offline backups** | Yes (JSON via SAF) | Cloud-only | No |
 | **Open source (GPL-3.0)** | Yes | No | Varies |
 
 ---
@@ -140,17 +140,62 @@
 
 ---
 
-## Build from source
+## Permissions explained
 
-    git clone https://github.com/debnathsuman04/privatetube.git
-    cd privatetube
-    ./gradlew assembleDebug
+PrivateTube asks only for what playback and downloads strictly require — no contacts, location, microphone, camera, or overlay permissions.
 
-Built with Kotlin, Jetpack Compose, Media3 ExoPlayer, Room, and [NewPipeExtractor](https://github.com/TeamNewPipe/NewPipeExtractor).
+| Permission | Why it's needed |
+| :--- | :--- |
+| **Internet & Network State** | Stream videos, load search results, and detect connection changes for anti-buffering. |
+| **Foreground Service (Media & Data Sync)** | Keep background audio, Picture-in-Picture, and offline downloads running smoothly when you switch apps. |
+| **Notifications** | Show lock-screen playback controls and download progress. |
+| **Wake Lock** | Prevent Android from cutting off audio while the screen is locked. |
+| **Storage (Android 8–9 only)** | Save downloaded media on older Android versions (not requested on Android 10+). |
+
+---
+
+## FAQ
+
+<details>
+<summary><strong>Do I need a Google account to use PrivateTube?</strong></summary>
+<br />
+No. Subscriptions, watch history, and playlists are stored locally on your device without signing in.
+</details>
+
+<details>
+<summary><strong>How do I back up or move my playlists and subscriptions to a new phone?</strong></summary>
+<br />
+Open <strong>Settings → Backup &amp; Restore</strong> to export a local JSON file anywhere on your phone or SD card, then import it on your new device.
+</details>
+
+<details>
+<summary><strong>How do I get updates automatically?</strong></summary>
+<br />
+Add this GitHub repo to <a href="https://github.com/ImranR98/Obtainium">Obtainium</a> for one-tap update alerts, or check <a href="https://github.com/debnathsuman04/privatetube/releases/latest">GitHub Releases</a> anytime. IzzyOnDroid (F-Droid) listing is also under review.
+</details>
+
+<details>
+<summary><strong>Does PrivateTube work on Android tablets?</strong></summary>
+<br />
+Yes. It automatically adapts to multi-column feeds, wider playlist grids, and centered controls on tablets and foldables.
+</details>
+
+<details>
+<summary><strong>Is PrivateTube safe to install?</strong></summary>
+<br />
+Yes. The entire source code is public under GPL-3.0, every release APK is built and signed transparently by GitHub Actions CI, and zero ad or analytics SDKs are included.
+</details>
+
+---
+
+## Feedback & bug reports
+
+Found a bug or have a feature idea? Open an issue on the [GitHub Issues page](https://github.com/debnathsuman04/privatetube/issues).
 
 ---
 
 ## Credits & license
 
 Crafted with care by **Suman ❤️ Pragati**.  
+Powered by [NewPipeExtractor](https://github.com/TeamNewPipe/NewPipeExtractor) and [LRCLIB](https://lrclib.net/).  
 Licensed under the [GNU General Public License v3.0](LICENSE).
