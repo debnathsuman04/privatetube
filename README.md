@@ -1,38 +1,50 @@
-# PrivateTube
+<div align="center">
+  <img src="fastlane/metadata/android/en-US/images/icon.png" width="110" alt="PrivateTube Logo" />
+  <h1>PrivateTube</h1>
+  <p><strong>A peaceful, ad-free, privacy-first YouTube & ambient music player for Android.</strong></p>
+  <p><em>Made with love by Suman ❤️ Pragati</em></p>
 
-A peaceful, ad-free, privacy-first YouTube & ambient music client for Android built with Kotlin, Jetpack Compose, AndroidX Media3, Room, and [NewPipeExtractor](https://github.com/TeamNewPipe/NewPipeExtractor).
+  <p>
+    <a href="https://github.com/debnathsuman04/privatetube/releases/latest">
+      <img src="https://img.shields.io/badge/Download-GitHub%20Releases-142F2D?style=for-the-badge&logo=github&logoColor=white" alt="Download on GitHub Releases" />
+    </a>
+    <a href="https://apt.izzysoft.de/fdroid/index/apk/com.privatetube.app">
+      <img src="https://img.shields.io/badge/Get%20it%20on-IzzyOnDroid%20(F--Droid)-457474?style=for-the-badge&logo=fdroid&logoColor=white" alt="Get it on IzzyOnDroid" />
+    </a>
+    <a href="https://github.com/ImranR98/Obtainium">
+      <img src="https://img.shields.io/badge/Track%20with-Obtainium-7E6554?style=for-the-badge&logo=android&logoColor=white" alt="Track with Obtainium" />
+    </a>
+  </p>
+</div>
 
-*Made with love by Suman ❤️ Pragati*
+---
 
-## Philosophy & Experience
+## Screenshots
 
-PrivateTube is designed so you never feel like you are operating a cluttered media utility—you step directly into the atmosphere of the music:
+<p align="center">
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/1.jpg" width="180" alt="PrivateTube Screenshot" />
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/2.jpg" width="180" alt="PrivateTube Screenshot" />
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/3.jpg" width="180" alt="PrivateTube Screenshot" />
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/4.jpg" width="180" alt="PrivateTube Screenshot" />
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/5.jpg" width="180" alt="PrivateTube Screenshot" />
+</p>
 
-- **Dynamic Artwork-Driven Visual Identity**: Real-time colour extraction from the currently playing track's artwork (or active screen artwork when idle) with smooth crossfading transitions, subtle time-of-day atmospheric lighting, frosted glass surfaces, and WCAG-verified dark contrast.
-- **Dynamic Collapsible Immersive Player**: Full-screen Gaussian-blurred album art backdrop with swipe-down collapse into a frosted mini-player so you can browse related tracks, playlists, and ambient moods without interrupting playback.
-- **Local-First & Private**: Zero Google Play Services, zero Firebase, zero analytics, zero ad SDKs, and `android:allowBackup="false"`. Subscriptions, watch history, playlists, and offline downloads live exclusively on your device.
-- **Live Synced Lyrics**: Optional Spotify-style synced lyrics via [LRCLIB](https://lrclib.net/docs) with a privacy toggle in Settings.
-- **Offline Audio & Video Downloads**: Native `.m4a`/`.opus` audio and `MediaMuxer` `.mp4` video downloads saved to `Download/PrivateTube/`, plus an Audio Equalizer, Data Saver mode, and selectable audio bitrate.
-- **NewPipe-Compatible Backups**: Atomic, validate-before-wipe subscription and full-library JSON import/export via Android's Storage Access Framework (SAF).
+---
 
-## Permissions
+## Key Features
 
-Only the minimum permissions required for playback and offline downloads are declared:
+- **Dynamic Artwork-Driven Atmosphere:** Automatically extracts colours from the currently playing track's artwork so the entire interface adapts smoothly with subtle time-of-day lighting.
+- **Background & Lock-Screen Playback:** Keep listening even when your phone is locked or minimized, with Picture-in-Picture and a full-screen landscape video player.
+- **Animated Live Lyrics:** Optional timed lyrics via [LRCLIB](https://lrclib.net/docs) with a privacy toggle in Settings.
+- **High-Speed Offline Downloads:** 6-connection parallel audio (`.m4a`/`.opus`) and native `MediaMuxer` video (`.mp4`) downloads saved to `Download/PrivateTube/`.
+- **Local-First & Portable:** Subscriptions, watch history, playlists, 5-band equalizer, and sleep timer stay on your device, with atomic NewPipe-compatible JSON import/export.
+- **Strict Privacy & Security:** Zero Google Play Services, zero Firebase, zero ads/trackers, `android:allowBackup="false"`, `usesCleartextTraffic="false"`, and TLS 1.2/1.3 only.
 
-- `INTERNET`, `ACCESS_NETWORK_STATE`
-- `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK`, `FOREGROUND_SERVICE_DATA_SYNC`
-- `POST_NOTIFICATIONS`, `WAKE_LOCK`
-- `WRITE_EXTERNAL_STORAGE` (`maxSdkVersion="28"` only)
+## Quick Fix Tips
 
-## Updates & Distribution
-
-Signed release APKs are built automatically by GitHub Actions whenever a `vX.Y.Z` tag is pushed. See [`docs/DISTRIBUTION.md`](docs/DISTRIBUTION.md) for:
-
-- Cutting new releases (`vX.Y.Z`)
-- Automatic release tracking via [Obtainium](https://github.com/ImranR98/Obtainium)
-- Signing keystore backup & recovery
-- Android Developer Verification (2026–2027 limited distribution registration)
+- **YouTube bot check (`Sign in to confirm you're not a bot`):** Toggle Mobile Data / Airplane Mode for 5 seconds for a fresh IP, then tap **Retry**.
+- **Downloads on mobile data:** Enable **Download on mobile data** under **Profile & Settings**.
 
 ## License
 
-Licensed under **GPL-3.0** (matching NewPipeExtractor). See [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE).
+Licensed under **GPL-3.0** (matching [NewPipeExtractor](https://github.com/TeamNewPipe/NewPipeExtractor)). See [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE).
