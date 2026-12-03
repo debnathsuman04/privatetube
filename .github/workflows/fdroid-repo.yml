@@ -1,0 +1,110 @@
+name: Publish F-Droid Repo
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install fdroidserver and signing tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y fdroidserver apksigner aapt
+
+      - name: Prepare F-Droid workspace and download latest APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          mkdir -p /tmp/fdroid-work/repo /tmp/fdroid-work/metadata/com.privatetube.app
+          gh release download --pattern "*.apk" --dir /tmp/fdroid-work/repo
+          cp -r fastlane/metadata/android/en-US /tmp/fdroid-work/metadata/com.privatetube.app/
+          cp fastlane/metadata/android/en-US/images/icon.png /tmp/fdroid-work/repo/icon.png
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > /tmp/fdroid-work/keystore.jks
+          python3 - << 'PYEOF'
+          import os
+          cfg = f"""repo_url: "https://debnathsuman04.github.io/privatetube/fdroid/repo"
+          repo_name: "PrivateTube Official F-Droid Repo"
+          repo_icon: "icon.png"
+          repo_description: "Official F-Droid repository for PrivateTube — ad-free, privacy-first YouTube & ambient music player for Android."
+          archive_older: 0
+          keystore: "keystore.jks"
+          repo_keyalias: "{os.environ['KEY_ALIAS']}"
+          keystorepass: "{os.environ['KEYSTORE_PASSWORD']}"
+          keypass: "{os.environ['KEY_PASSWORD']}"
+          """
+          with open("/tmp/fdroid-work/config.yml", "w") as f:
+              f.write(cfg)
+          PYEOF
+          chmod 600 /tmp/fdroid-work/config.yml /tmp/fdroid-work/keystore.jks
+
+      - name: Generate signed F-Droid repo index
+        run: |
+          cd /tmp/fdroid-work
+          fdroid update --create-metadata --use-date-from-apk
+          mkdir -p /tmp/fdroid-public/fdroid
+          cp -r /tmp/fdroid-work/repo /tmp/fdroid-public/fdroid/repo
+
+      - name: Create landing page with 1-tap Add to F-Droid button
+        run: |
+          cat << 'HTMLEOF' > /tmp/fdroid-public/index.html
+          <!doctype html>
+          <html lang="en">
+          <head>
+            <meta charset="utf-8" />
+            <meta name="viewport" content="width=device-width,initial-scale=1" />
+            <title>PrivateTube F-Droid Repository</title>
+            <style>
+              body { font-family: system-ui, sans-serif; background: #0d1117; color: #e6edf3; max-width: 600px; margin: 48px auto; padding: 0 20px; text-align: center; }
+              img { width: 88px; height: 88px; border-radius: 20px; }
+              a.btn { display: inline-block; margin: 20px 0; padding: 14px 24px; background: #6750a4; color: #fff; text-decoration: none; border-radius: 12px; font-weight: 600; }
+              code { display: block; background: #161b22; padding: 12px; border-radius: 8px; word-break: break-all; margin: 10px 0; font-size: 13px; }
+              p.sub { color: #8b949e; font-size: 14px; }
+            </style>
+          </head>
+          <body>
+            <img src="fdroid/repo/icon.png" alt="PrivateTube" />
+            <h1>PrivateTube F-Droid Repo</h1>
+            <p class="sub">Ad-free, privacy-first YouTube &amp; ambient music player for Android. Crafted by Suman &hearts; Pragati.</p>
+            <a class="btn" href="fdroidrepos://debnathsuman04.github.io/privatetube/fdroid/repo?fingerprint=2E2B8B4F15EE05E6DBDD13624D4F4CFDDAC375FE0BA9FBBF5571564F36F0CE6B">Add to F-Droid / Droid-ify</a>
+            <p class="sub"><strong>Repo URL</strong></p>
+            <code>https://debnathsuman04.github.io/privatetube/fdroid/repo</code>
+            <p class="sub"><strong>SHA-256 Fingerprint</strong></p>
+            <code>2E2B8B4F15EE05E6DBDD13624D4F4CFDDAC375FE0BA9FBBF5571564F36F0CE6B</code>
+          </body>
+          </html>
+          HTMLEOF
+
+      - name: Cleanup temporary keystore
+        if: always()
+        run: rm -rf /tmp/fdroid-work
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: /tmp/fdroid-public
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
