@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="fastlane/metadata/android/en-US/images/icon.png" width="110" alt="PrivateTube Logo" />
+  <img src="fastlane/metadata/android/en-US/images/icon.png?v=2" width="110" alt="PrivateTube Logo" />
   <h1>PrivateTube</h1>
   <p><strong>A peaceful, ad-free, privacy-first YouTube & ambient music player for Android.</strong></p>
   <p><em>Made with love by Suman ❤️ Pragati</em></p>
@@ -22,12 +22,12 @@
 ## Screenshots
 
 <p align="center">
-    <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/1.jpg" width="180" alt="PrivateTube Screenshot" />
-  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/2.jpg" width="180" alt="PrivateTube Screenshot" />
-  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/3.jpg" width="180" alt="PrivateTube Screenshot" />
-  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/4.jpg" width="180" alt="PrivateTube Screenshot" />
-  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/5.jpg" width="180" alt="PrivateTube Screenshot" />
-  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/6.jpg" width="180" alt="PrivateTube Screenshot" />
+    <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/1.jpg?v=2" width="180" alt="PrivateTube Screenshot" />
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/2.jpg?v=2" width="180" alt="PrivateTube Screenshot" />
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/3.jpg?v=2" width="180" alt="PrivateTube Screenshot" />
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/4.jpg?v=2" width="180" alt="PrivateTube Screenshot" />
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/5.jpg?v=2" width="180" alt="PrivateTube Screenshot" />
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/6.jpg?v=2" width="180" alt="PrivateTube Screenshot" />
 </p>
 
 ---
